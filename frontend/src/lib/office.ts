@@ -73,6 +73,8 @@ export type FloorData = {
     /** A desk's progress, 0 to 1, where the person's work has one: Finance's close. */
     progress?: number
     prospect?: string
+    /** On a training course now (P4.7): they cannot be sent on another. */
+    away?: boolean
   }[]
   after_hours?: boolean
   /** The clock's time of day, "HH:MM" (P4.3): the office's light follows it. */
@@ -140,6 +142,20 @@ export type FloorData = {
     today: string
   }
   notices?: Notices
+  /** What the office's menus can offer now (P4.7, A-096). */
+  acts?: Acts
+}
+
+export type Acts = {
+  training_types: string[]
+  meetings: { room: string; kind: string; title: string; screen: string }[]
+  bills?: { room: string; items: { number: number; supplier: string; amount: string }[] }
+  sample?: {
+    room: string
+    size: number
+    subscribers: { code: string; name: string; month: string }[]
+  }
+  meetable?: { room: string; items: { code: string; name: string }[] }
 }
 
 export type Notices = {
@@ -589,7 +605,7 @@ function groundDetails(r: FloorData['rooms'][number], data: FloorData): string[]
 }
 
 /** "2027-01-31" as "January 2027". */
-function monthOf(iso: string): string {
+export function monthOf(iso: string): string {
   const [y, m] = iso.split('-').map(Number)
   return `${MONTHS[m - 1]} ${y}`
 }

@@ -5,6 +5,7 @@ import { useGameCommand, useSales } from '../api/game'
 import type { SalesData } from '../api/game'
 import { useGameId } from '../app/useGameId'
 import { Badge, Card, Empty, Failed, Loading, Page, Table, Td } from '../components/ui'
+import { meetLender } from '../lib/actions'
 import { dateTime, day, money, percent } from '../lib/format'
 import { termsLine } from '../lib/terms'
 
@@ -77,7 +78,7 @@ function Research({
           type="button"
           className={SMALL}
           disabled={act.isPending}
-          onClick={() => act.mutate({ action: 'meet', lender: p.code })}
+          onClick={() => act.mutate(meetLender(p.code).body)}
         >
           Arrange a meeting ({s.meeting_days} days)
         </button>
