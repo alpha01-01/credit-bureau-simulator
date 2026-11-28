@@ -4,7 +4,8 @@ The bureau starts with its founding capital in the bank, its licence, and nothin
 else. Each step needs the one before it, as in a real start:
 
 1. **An office** (a year's rent in advance, and its furniture and computers). Staff
-   need desks: hiring waits for an office, and an office has so many desks.
+   need desks: hiring waits for an office, and an office has so many desks. A bureau
+   that grows moves to a larger office, up to the three-floor building (P4.8).
 2. **IT**: servers, network and security set up by the hosting company; ready after
    ten working days. Until then no file can be received, no subscriber connected, and
    nothing is processed overnight.
@@ -23,6 +24,12 @@ ASSUMPTION A-084 (until reference R14 gives real set-up costs): the offices, set
 costs and times below. Set-up costs are expensed when billed (a real bureau would
 capitalise equipment and depreciate it). The board gives a startup its first year
 before reviewing it, and the licence is taken as granted.
+
+ASSUMPTION A-097 (P4.8, until R14): the building's rent, desks and fit-out are twice the
+Ridge floor's, so a desk costs the same. A startup moves only to an office with more
+desks, the same day, once the landlord's bills are paid. The landlord keeps what is left
+of the old office's advance (written off as rent); the new office is let, and furnished,
+as the first was. The systems move with the bureau and keep running.
 """
 
 from __future__ import annotations
@@ -35,8 +42,9 @@ from typing import Any
 from apps.bureau.providers.models import Institution
 from apps.commercial.models import Product, Subscriber, UsageRecord
 from apps.finance import payables
-from apps.finance.events import open_startup_books
-from apps.finance.models import Payment
+from apps.finance.events import balance, open_startup_books
+from apps.finance.ledger import PREPAID_RENT, RENT, cr, dr, post
+from apps.finance.models import BillStatus, Payment, SupplierBill
 from apps.org.models import Employee
 from apps.world.models import Lender
 from apps.world.provider_files.profiles import REPORTING_PROVIDERS
@@ -67,6 +75,8 @@ OFFICES = {
         Office("SMALL", "A serviced office in Osu", Decimal("15000.00"), 10, Decimal("40000.00")),
         Office("STANDARD", "An office floor at Ridge", Decimal("45000.00"), 45,
                Decimal("120000.00")),
+        Office("BUILDING", "A three-floor building in Airport City", Decimal("90000.00"), 90,
+               Decimal("240000.00")),
     )
 }  # fmt: skip
 
@@ -110,21 +120,93 @@ def desks_free(game: Game) -> int:
     return found.desks - staff
 
 
+def larger_offices(game: Game) -> list[Office]:
+    """The offices a startup could move to: those with more desks than its own."""
+    now = office(game)
+    if now is None or not is_startup(game):
+        return []
+    return [o for o in OFFICES.values() if o.desks > now.desks]
+
+
+def why_no_hire(game: Game) -> str | None:
+    """Why nobody can be hired for want of a desk; None while there is one.
+
+    Hiring refuses with these words and the office shows them (P4.8).
+    """
+    found = office(game)
+    if found is None:
+        return "Staff need desks: rent an office first"
+    if desks_free(game) > 0:
+        return None
+    reason = f"Every desk in the office is taken ({found.desks})"
+    return reason + (": move to a larger office to hire more" if larger_offices(game) else "")
+
+
+def why_no_move(game: Game) -> str | None:
+    """Why the bureau cannot leave its office yet; None when it can."""
+    owed = (
+        SupplierBill.objects.filter(
+            organization=game.organization,
+            supplier_code=finance_dept.LANDLORD[0],
+            status__in=(BillStatus.RECEIVED, BillStatus.APPROVED),
+        )
+        .order_by("due_date", "number")
+        .first()
+    )
+    if owed is None:
+        return None
+    when = (
+        f"due to be paid on {owed.due_date:%d %B}"
+        if owed.status == BillStatus.APPROVED
+        else "which Finance has not approved"
+    )
+    return f"The landlord must be paid before the bureau moves: bill {owed.number}, {when}"
+
+
+def _leave(game: Game, old: Office, today: date, at: datetime) -> Decimal:
+    """Give up the office: the landlord keeps what is left of the year paid in advance."""
+    org = game.organization
+    left = balance(org, PREPAID_RENT)
+    if left <= 0:
+        return Decimal("0.00")
+    post(
+        org, today, f"Rent in advance given up on leaving: {old.name}",
+        [dr(RENT, left), cr(PREPAID_RENT, left)], "OFFICE_MOVE", at,
+    )  # fmt: skip
+    return left
+
+
 def rent_office(game: Game, code: str, today: date, at: datetime, add: Any) -> Office:
+    """Rent the first office, or move to a larger one (P4.8)."""
     if code not in OFFICES:
         raise StartupError(f"{code!r} is not an office on offer")
-    if game.organization.office:
-        raise StartupError("The bureau already has an office")
+    if not is_startup(game):
+        raise StartupError("Only a startup chooses its office")
     chosen = OFFICES[code]
     org = game.organization
-    org.office = code
-    org.save(update_fields=["office"])
-    prices = economy.price_factor(game, today)
+    old = office(game)
     month = f"{today:%Y%m}"
+    suffix = ""
+    if old is not None:
+        if chosen not in larger_offices(game):
+            raise StartupError("The bureau can only move to an office with more desks")
+        if (reason := why_no_move(game)) is not None:
+            raise StartupError(reason)
+        left = _leave(game, old, today, at)
+        suffix = f"-{code}"  # a renewal may have been billed this month already
+        add(
+            "OFFICE_MOVED", "INFO", f"The bureau has moved: {chosen.name}",
+            f"{chosen.desks} desks, up from {old.desks}. The old landlord keeps the "
+            f"GHS {left:,.2f} left of the rent paid in advance.",
+            {"screen": "office", "params": {}},
+        )  # fmt: skip
+    org.office, org.office_since = code, today
+    org.save(update_fields=["office", "office_since"])
+    prices = economy.price_factor(game, today)
     for supplier, reference, description, account, amount in (
-        (finance_dept.LANDLORD, f"RP-{month}", f"Office rent: the first 12 months in advance "
-         f"({chosen.name})", "1300", chosen.monthly_rent * 12),
-        (OFFICE_FITTER, f"FC-{month}", "Furniture and computers for the new office",
+        (finance_dept.LANDLORD, f"RP-{month}{suffix}", f"Office rent: the first 12 months in "
+         f"advance ({chosen.name})", PREPAID_RENT, chosen.monthly_rent * 12),
+        (OFFICE_FITTER, f"FC-{month}{suffix}", "Furniture and computers for the new office",
          SET_UP_ACCOUNT, chosen.fit_out),
     ):  # fmt: skip
         bill = payables.receive_bill(
@@ -299,6 +381,10 @@ def view(game: Game, today: date) -> dict[str, Any]:
         "steps": checklist(game, today),
         "office": game.organization.office or None,
         "desks_free": desks_free(game),
+        "larger": [o.code for o in larger_offices(game)],
+        "why_no_hire": why_no_hire(game),
+        "why_no_move": why_no_move(game) if game.organization.office else None,
+        "rent_given_up": str(max(balance(game.organization, PREPAID_RENT), Decimal("0.00"))),
         "offices": [
             {
                 "code": o.code,

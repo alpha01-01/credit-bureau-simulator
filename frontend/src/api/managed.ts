@@ -73,6 +73,12 @@ export type StartupData = {
   steps: StartupStep[]
   office: string | null
   desks_free: number
+  /** The codes of the larger offices it could move to, and what stands in the way (P4.8). */
+  larger: string[]
+  why_no_hire: string | null
+  why_no_move: string | null
+  /** The rent paid in advance that the landlord would keep. */
+  rent_given_up: string
   offices: { code: string; name: string; monthly_rent: string; desks: number; fit_out: string }[]
   it: {
     set_up: boolean

@@ -56,16 +56,24 @@ def _streak(reviews: list[BoardReview]) -> list[BoardReview]:
     return streak
 
 
+def reviews_on(game: Game, month_first: date) -> bool:
+    """Whether the board reviews the last quarter in this month (its first working day)."""
+    if month_first.month not in QUARTER_MONTHS:
+        return False
+    start = _quarter_start(month_first)
+    if game.clock_start > start:
+        return False  # the management has not had a full quarter yet
+    # A startup is given its first year (A-084).
+    return game.scenario != STARTUP or start >= _months_after(
+        game.clock_start, STARTUP_GRACE_MONTHS
+    )
+
+
 def quarterly_review(
     game: Game, today: date, at: datetime, tick: int, add: Any
 ) -> BoardReview | None:
-    if today.month not in QUARTER_MONTHS:
+    if not reviews_on(game, today.replace(day=1)):
         return None
-    start = _quarter_start(today)
-    if game.clock_start > start:
-        return None  # the management has not had a full quarter yet
-    if game.scenario == STARTUP and start < _months_after(game.clock_start, STARTUP_GRACE_MONTHS):
-        return None  # a startup is given its first year (A-084)
     period = date(today.year, today.month, 1) - timedelta(days=1)  # the quarter's last day
     if BoardReview.objects.filter(game=game, period=period).exists():
         return None

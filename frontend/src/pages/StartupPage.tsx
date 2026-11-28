@@ -45,7 +45,7 @@ export function StartupPage() {
         </ol>
       </Card>
 
-      {!d.office && (
+      {(!d.office || d.larger.length > 0) && (
         <Offices
           d={d}
           busy={act.isPending}
@@ -140,14 +140,24 @@ function Offices({
   rent: (office: string) => void
   busy: boolean
 }) {
+  const now = d.offices.find((o) => o.code === d.office)
+  const offered = now ? d.offices.filter((o) => d.larger.includes(o.code)) : d.offices
   return (
-    <Card title="Rent an office">
+    <Card title={now ? 'Move to a larger office' : 'Rent an office'}>
       <p className="text-sm text-slate-700">
         The landlord takes a year's rent in advance; furniture and computers are bought with it. An
         office has so many desks, and staff need one each.
       </p>
+      {now && (
+        <p className="mt-1 text-sm text-slate-700">
+          The bureau's office: {now.name}, with {d.desks_free} of its {now.desks} desks free. It
+          moves the same day. The landlord keeps what is left of the rent paid in advance (
+          {money(d.rent_given_up)} today).
+        </p>
+      )}
+      {now && d.why_no_move && <p className="mt-1 text-sm text-amber-800">{d.why_no_move}.</p>}
       <div className="mt-2 grid gap-2 md:grid-cols-2">
-        {d.offices.map((o) => (
+        {offered.map((o) => (
           <div key={o.code} className="rounded-lg border border-slate-200 p-3 text-sm">
             <p className="font-medium">{o.name}</p>
             <p className="text-slate-600">
@@ -157,10 +167,10 @@ function Offices({
             <button
               type="button"
               className={`${BUTTON} mt-2`}
-              disabled={busy}
+              disabled={busy || d.why_no_move !== null}
               onClick={() => rent(o.code)}
             >
-              Rent it
+              {now ? 'Move here' : 'Rent it'}
             </button>
           </div>
         ))}

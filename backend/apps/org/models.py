@@ -85,7 +85,13 @@ class Organization(models.Model):
     compliance_busy_with = models.CharField(max_length=200, blank=True)
     # A startup's premises and systems (P3.13); an established bureau has both.
     office = models.CharField(
-        max_length=10, default="STANDARD", blank=True, help_text="SMALL, STANDARD or none yet"
+        max_length=10,
+        default="STANDARD",
+        blank=True,
+        help_text="SMALL, STANDARD, BUILDING or none yet",
+    )
+    office_since = models.DateField(
+        null=True, blank=True, help_text="The day a startup rented the office it is in (P4.8)"
     )
     has_systems = models.BooleanField(default=True, help_text="IT has been set up")
     it_ready_on = models.DateField(

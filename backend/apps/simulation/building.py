@@ -12,12 +12,12 @@ An established bureau (and a Sandbox, which starts as one) has three floors:
 
 A Startup works from the office it rents (``startup.OFFICES``): one floor with fewer
 rooms, and before it rents one, none (Document 05: "a smaller office with fewer rooms").
+One that grows can rent the building, the same three floors (P4.8, A-097).
 
 ASSUMPTION A-090: the Startup offices' rooms (a serviced office: one open-plan room, a
 meeting room, a server cupboard and a kitchenette; an office floor: reception, an
 open-plan office, the founder's office, a meeting room, a server room and a kitchen),
-and the screen each room opens. The building is held as data here, so P4.8's growing
-office adds to it rather than to the drawing.
+and the screen each room opens.
 """
 
 from __future__ import annotations
@@ -119,7 +119,7 @@ SECOND = Floor(
 
 ESTABLISHED_BUILDING = (GROUND, FIRST, SECOND)
 
-# A Startup's rented office (startup.OFFICES), one floor each.
+# A Startup's rented office (startup.OFFICES): one floor each, or the building.
 STARTUP_OFFICES: dict[str, tuple[Floor, ...]] = {
     "SMALL": (
         Floor(
@@ -163,6 +163,7 @@ STARTUP_OFFICES: dict[str, tuple[Floor, ...]] = {
             ),
         ),
     ),
+    "BUILDING": ESTABLISHED_BUILDING,
 }  # fmt: skip
 
 

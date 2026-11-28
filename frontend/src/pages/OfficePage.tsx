@@ -24,6 +24,9 @@
  * P4.7: acting from the office. A right-click on a person, a desk, a room or a piece of
  * furniture (or Actions in the lists below the view) opens its menu (``lib/menus``):
  * the 2D screens' own actions, sent to their own endpoints, and the meetings being held.
+ *
+ * P4.8: a startup's office is the one it rents, up to the building. Empty desks are room
+ * to hire; a full office says why nobody can be hired, in the words hiring refuses with.
  */
 import { Canvas, type ThreeEvent, useFrame, useThree } from '@react-three/fiber'
 import {
@@ -668,7 +671,7 @@ export function OfficePage() {
   }
 
   const people = floor?.people ?? []
-  const empty = floor?.desks.filter((d) => !d.person) ?? []
+  const empty = floor?.desks.filter((d) => !d.person && d.hiring) ?? []
   return (
     <Page
       title="Office"
@@ -771,6 +774,20 @@ export function OfficePage() {
             </ul>
           )}
         </div>
+        {floor?.full && (
+          <p
+            role="status"
+            data-testid="office-full"
+            className="absolute bottom-8 left-3 max-w-[70%] rounded bg-amber-50 px-3 py-1.5 text-sm text-amber-900 shadow"
+          >
+            {floor.full.reason}.{' '}
+            {floor.full.to && (
+              <Link to={floor.full.to} className="font-medium underline">
+                See the offices
+              </Link>
+            )}
+          </p>
+        )}
         <p className="absolute bottom-2 left-3 text-xs text-slate-400" data-testid="office-place">
           {current.name}
           {zoomed ? ` › ${zoomed.name}` : ''}
@@ -879,7 +896,8 @@ export function OfficePage() {
                   {empty.length > 0 && (
                     <li>
                       <Link to={empty[0].to} className="text-brand hover:underline">
-                        {empty.length} empty desk{empty.length === 1 ? '' : 's'}: room to hire
+                        {data?.capacity?.free ?? empty.length} free desk
+                        {(data?.capacity?.free ?? empty.length) === 1 ? '' : 's'}: room to hire
                       </Link>
                     </li>
                   )}

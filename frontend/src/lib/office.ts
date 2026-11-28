@@ -144,6 +144,17 @@ export type FloorData = {
   notices?: Notices
   /** What the office's menus can offer now (P4.7, A-096). */
   acts?: Acts
+  /** The bureau's desks (P4.8), on the floor the people it hires sit on. */
+  capacity?: Capacity
+}
+
+export type Capacity = {
+  room: string
+  desks: number
+  free: number
+  /** The words hiring is refused with while there is no desk; null while there is one. */
+  why_no_hire: string | null
+  can_move: boolean
 }
 
 export type Acts = {
@@ -322,6 +333,8 @@ function colourOf(activity: Activity): string {
 }
 
 export type Desk = {
+  /** An empty desk the bureau could hire into. */
+  hiring?: boolean
   key: string
   room: string
   position: Point
@@ -421,6 +434,15 @@ export type Floor = {
   /** The server room's lights: off before IT is set up, red while the systems are down. */
   lights: 'ok' | 'down' | 'off'
   summary: string
+  /** Why the bureau cannot hire, and where to move to a larger office, if it can (P4.8). */
+  full: { reason: string; to: string | null } | null
+}
+
+/** The bureau's desks in words (P4.8): how many are free, or why nobody can be hired. */
+export function capacityLine(c: Capacity): string {
+  return c.why_no_hire
+    ? `${c.why_no_hire}.`
+    : `${c.free} of the bureau's ${c.desks} desks ${c.free === 1 ? 'is' : 'are'} free: room to hire.`
 }
 
 /** Positions for ``count`` desks in rows inside a room, front to back, with a margin. */
@@ -634,6 +656,8 @@ export function layOut(data: FloorData, gameId: number): Floor {
     .filter((r) => plan.rooms[r.code])
     .map((r, i) => {
       const rect = plan.rooms[r.code]
+      const summary =
+        data.capacity?.room === r.code ? `${r.summary} ${capacityLine(data.capacity)}` : r.summary
       return {
         code: r.code,
         name: r.name,
@@ -642,9 +666,9 @@ export function layOut(data: FloorData, gameId: number): Floor {
         centre: centred(rect.x + rect.w / 2, rect.z + rect.d / 2),
         size: [rect.w, rect.d],
         tint: ROOM_TINT[r.kind],
-        summary: r.summary,
+        summary,
         details: detailsOf(r, data),
-        label: `${r.name}: ${r.summary}`,
+        label: `${r.name}: ${summary}`,
         to: screen(r.screen),
       }
     })
@@ -694,6 +718,7 @@ export function layOut(data: FloorData, gameId: number): Floor {
           const hiring = HIRING_ROOMS.has(r.code)
           desks.push({
             key: `${r.code}-empty-${i}`,
+            hiring,
             room: r.code,
             position,
             person: null,
@@ -864,6 +889,12 @@ export function layOut(data: FloorData, gameId: number): Floor {
     fixtures,
     lights,
     summary: parts.join(' '),
+    full: data.capacity?.why_no_hire
+      ? {
+          reason: data.capacity.why_no_hire,
+          to: data.capacity.can_move ? screen('startup') : null,
+        }
+      : null,
   }
 }
 

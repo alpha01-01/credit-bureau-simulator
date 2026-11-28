@@ -140,12 +140,12 @@ def monthly_rent(game: Game) -> Decimal:
 
     if not game.organization.office:
         return Decimal("0.00")
-    renewal = (
-        SupplierBill.objects.filter(organization=game.organization, supplier_code=LANDLORD[0])
-        .exclude(status=BillStatus.REJECTED)
-        .order_by("-bill_date", "-number")
-        .first()
-    )
+    leases = SupplierBill.objects.filter(
+        organization=game.organization, supplier_code=LANDLORD[0]
+    ).exclude(status=BillStatus.REJECTED)
+    if game.organization.office_since is not None:  # never a bill for an office left (P4.8)
+        leases = leases.filter(bill_date__gte=game.organization.office_since)
+    renewal = leases.order_by("-bill_date", "-number").first()
     if renewal is not None:
         return (renewal.amount / 12).quantize(Decimal("0.01"))
     return OFFICES[game.organization.office].monthly_rent
