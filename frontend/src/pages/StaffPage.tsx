@@ -1,11 +1,11 @@
-import { useState } from 'react'
+import { useEffect, useState } from 'react'
+import { useLocation } from 'react-router'
 
 import { useGameCommand, useStaff } from '../api/game'
 import { useGameId } from '../app/useGameId'
 import { Badge, Card, Failed, Loading, Page, Table, Td } from '../components/ui'
+import { train, WORK } from '../lib/actions'
 import { day, money, percent } from '../lib/format'
-
-const WORK = { MATCH_REVIEW: 'Match', UNLOADABLE_TRIAGE: 'Triage', DISPUTE: 'Disputes' } as const
 
 function skill(skills: Record<string, number>, type: keyof typeof WORK) {
   return skills[type] === undefined ? '—' : percent(skills[type])
@@ -25,6 +25,11 @@ export function StaffPage() {
   const staff = useStaff(gameId)
   const act = useGameCommand(gameId, '/staff/')
   const [pay, setPay] = useState<Record<string, string>>({})
+  // The office opens a person's record here, at their row (P4.7).
+  const { hash } = useLocation()
+  useEffect(() => {
+    if (hash && staff.data) document.getElementById(hash.slice(1))?.scrollIntoView()
+  }, [hash, staff.data])
   if (staff.isPending) return <Loading what="the team" />
   if (staff.isError) return <Failed error={staff.error} />
   const s = staff.data
@@ -52,7 +57,11 @@ export function StaffPage() {
           ]}
         >
           {s.team.map((e) => (
-            <tr key={e.number} className={e.active ? '' : 'text-slate-400'}>
+            <tr
+              key={e.number}
+              id={e.number}
+              className={`scroll-mt-4 ${e.active ? '' : 'text-slate-400'} ${hash === `#${e.number}` ? 'bg-amber-50' : ''}`}
+            >
               <Td>
                 {e.name} <span className="text-xs text-slate-500">{e.number}</span>
                 {!e.active && (
@@ -109,12 +118,7 @@ export function StaffPage() {
                       disabled={act.isPending || e.away}
                       value=""
                       onChange={(ev) =>
-                        ev.target.value &&
-                        act.mutate({
-                          action: 'train',
-                          employee: e.number,
-                          work_type: ev.target.value,
-                        })
+                        ev.target.value && act.mutate(train(e.number, ev.target.value).body)
                       }
                       className="rounded border border-slate-300 px-1 py-0.5 text-sm disabled:opacity-50"
                     >

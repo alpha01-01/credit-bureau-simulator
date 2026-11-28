@@ -5,6 +5,7 @@ import { useCompliance } from '../api/compliance'
 import { useGameCommand } from '../api/game'
 import { useGameId } from '../app/useGameId'
 import { Badge, Card, Empty, Failed, Loading, Page, Table, Td } from '../components/ui'
+import { sampleConsent } from '../lib/actions'
 import { day, dateTime } from '../lib/format'
 import { KIND_LABEL } from '../lib/findings'
 
@@ -144,7 +145,7 @@ export function CompliancePage() {
           className="flex flex-wrap items-end gap-3 text-sm"
           onSubmit={(e) => {
             e.preventDefault()
-            act.mutate({ action: 'sample', subscriber: code, month: sampleMonth, size })
+            act.mutate(sampleConsent(code, sampleMonth, size).body)
           }}
         >
           <label className="flex flex-col">

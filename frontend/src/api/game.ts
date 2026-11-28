@@ -882,6 +882,16 @@ export function useGameCommand<T>(id: number, path: string) {
   })
 }
 
+/** A command sent from the office's menus (P4.7): to its 2D screen's own endpoint. */
+export function useOfficeCommand(id: number) {
+  const client = useQueryClient()
+  return useMutation({
+    mutationFn: (c: { path: string; body: unknown }) =>
+      apiPost<unknown>(`${game(id)}${c.path}`, c.body),
+    onSuccess: () => client.invalidateQueries({ queryKey: [id] }),
+  })
+}
+
 // --- Departments (P2.9) ---------------------------------------------------------------
 
 export type StaffData = {

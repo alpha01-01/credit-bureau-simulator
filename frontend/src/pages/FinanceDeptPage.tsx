@@ -4,6 +4,7 @@ import { useBank, useBills, useBudget, useClose } from '../api/finance'
 import { useGameCommand } from '../api/game'
 import { useGameId } from '../app/useGameId'
 import { Badge, Card, Empty, Failed, Loading, Table, Td } from '../components/ui'
+import { approveBill } from '../lib/actions'
 import { dateTime, day, money } from '../lib/format'
 
 const BUTTON =
@@ -107,7 +108,7 @@ export function BillsPage() {
                             type="button"
                             className={BUTTON}
                             disabled={act.isPending}
-                            onClick={() => act.mutate({ action: 'approve', number: b.number })}
+                            onClick={() => act.mutate(approveBill(b.number).body)}
                           >
                             Approve
                           </button>

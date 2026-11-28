@@ -20,9 +20,22 @@
  * P4.6: the executive floor. The board fills the boardroom for a review; the chief
  * executive works at their desk; Compliance's open findings lie on its desk; the notice
  * board gives the current mission, the month's targets and the regulator's open actions.
+ *
+ * P4.7: acting from the office. A right-click on a person, a desk, a room or a piece of
+ * furniture (or Actions in the lists below the view) opens its menu (``lib/menus``):
+ * the 2D screens' own actions, sent to their own endpoints, and the meetings being held.
  */
 import { Canvas, type ThreeEvent, useFrame, useThree } from '@react-three/fiber'
-import { type KeyboardEvent, useCallback, useEffect, useMemo, useRef, useState } from 'react'
+import {
+  createContext,
+  type KeyboardEvent,
+  useCallback,
+  useContext,
+  useEffect,
+  useMemo,
+  useRef,
+  useState,
+} from 'react'
 import { Link, useNavigate, useSearchParams } from 'react-router'
 import {
   BoxGeometry,
@@ -33,7 +46,7 @@ import {
   MeshStandardMaterial,
 } from 'three'
 
-import { useBuilding, useOfficeFloor } from '../api/game'
+import { useBuilding, useOfficeCommand, useOfficeFloor } from '../api/game'
 import { useGameId } from '../app/useGameId'
 import { Failed, Loading, Page } from '../components/ui'
 import {
@@ -51,20 +64,29 @@ import {
   type Turn,
   turned,
 } from '../lib/office'
+import { type MenuItem, menuOf, type Target } from '../lib/menus'
 import { type Actor, crowded, daylight, poseOf, stage, step } from '../lib/movement'
 
 type Point = [number, number, number]
 type Pick = { label: string; to: string }
 type Hover = (label: string | null) => void
 type Go = (to: string) => void
+/** Opens an object's menu at the pointer (P4.7): set by the page, read in the scene. */
+type Open = (target: Target, x: number, y: number) => void
+const Menus = createContext<Open>(() => {})
 
 const BUTTON =
   'rounded border border-slate-300 px-2.5 py-1 text-sm hover:bg-slate-50 disabled:opacity-40'
 const WALL_HEIGHT = 0.6
 
-/** Pointer handlers for something that opens a screen when clicked. */
-function pickable(pick: Pick, onHover: Hover, go: Go) {
+/** Pointer handlers for something that opens a screen when clicked, and a menu on a right-click. */
+function pickable(pick: Pick, onHover: Hover, go: Go, target?: Target, open?: Open) {
   return {
+    onContextMenu: (e: ThreeEvent<MouseEvent>) => {
+      e.stopPropagation()
+      e.nativeEvent.preventDefault()
+      if (target && open) open(target, e.nativeEvent.offsetX, e.nativeEvent.offsetY)
+    },
     onPointerOver: (e: ThreeEvent<PointerEvent>) => {
       e.stopPropagation()
       document.body.style.cursor = 'pointer'
@@ -154,13 +176,14 @@ function Body({
     return () => onParts(key, null)
   }, [key, onParts])
   const shirt = material(actor.figure.colour)
+  const open = useContext(Menus)
   return (
     <group
       ref={(g) => {
         parts.current.root = g
       }}
       position={actor.at}
-      {...pickable(actor.figure, hover, go)}
+      {...pickable(actor.figure, hover, go, { person: actor.key }, open)}
     >
       {[-0.09, 0.09].map((x, i) => (
         <group
@@ -270,8 +293,10 @@ function Workstation({ screen = COLOURS.screen }: { screen?: string }) {
 }
 
 function DeskGroup({ desk, hover, go }: { desk: Desk; hover: Hover; go: Go }) {
+  const open = useContext(Menus)
+  const target = { person: desk.person?.number, room: desk.room }
   return (
-    <group position={desk.position} {...pickable(desk, hover, go)}>
+    <group position={desk.position} {...pickable(desk, hover, go, target, open)}>
       <Workstation screen={desk.screen} />
       {desk.progress !== null && (
         // A product's progress: a bar along the desk's front, filled as far as it has got.
@@ -351,8 +376,12 @@ function FixtureMesh({
   hover: Hover
   go: Go
 }) {
+  const open = useContext(Menus)
   return (
-    <group position={fixture.position} {...pickable(fixture, hover, go)}>
+    <group
+      position={fixture.position}
+      {...pickable(fixture, hover, go, { room: fixture.room }, open)}
+    >
       {fixture.kind === 'workstation' && <Workstation />}
       {fixture.kind === 'table' && <Table />}
       {fixture.kind === 'rack' && <Rack lights={lights} />}
@@ -408,6 +437,7 @@ function RoomTile({
   onZoom: (code: string) => void
 }) {
   const [w, d] = room.size
+  const open = useContext(Menus)
   const walls: [Point, Point][] = [
     [
       [w, WALL_HEIGHT, 0.1],
@@ -434,12 +464,17 @@ function RoomTile({
         colour={room.tint}
         onPointerOver={(e: ThreeEvent<PointerEvent>) => {
           e.stopPropagation()
-          hover(`${room.label} Click to look closer.`)
+          hover(`${room.label} Click to look closer, or right-click for its actions.`)
         }}
         onPointerOut={() => hover(null)}
         onClick={(e: ThreeEvent<MouseEvent>) => {
           e.stopPropagation()
           onZoom(room.code)
+        }}
+        onContextMenu={(e: ThreeEvent<MouseEvent>) => {
+          e.stopPropagation()
+          e.nativeEvent.preventDefault()
+          open({ room: room.code }, e.nativeEvent.offsetX, e.nativeEvent.offsetY)
         }}
       />
       {walls.map(([size, at], i) => (
@@ -564,6 +599,14 @@ export function OfficePage() {
   const [fps, setFps] = useState<number | null>(null)
   const [turn, setTurn] = useState<Turn>(0)
   const [room, setRoom] = useState<string | null>(null)
+  // An object's menu (P4.7), where it was opened, and what the last command did.
+  const [opened, setOpened] = useState<{ target: Target; x: number; y: number } | null>(null)
+  const [done, setDone] = useState<string | null>(null)
+  const send = useOfficeCommand(gameId)
+  const openMenu = useCallback((target: Target, x: number, y: number) => {
+    setDone(null)
+    setOpened({ target, x, y })
+  }, [])
 
   if (building.isPending) return <Loading what="the office" />
   if (building.isError) return <Failed error={building.error} />
@@ -582,13 +625,34 @@ export function OfficePage() {
 
   const goFloor = (code: string) => {
     setRoom(null)
+    setOpened(null)
     setHovered(null)
     setParams({ floor: code }, { replace: true })
   }
   const index = floors.indexOf(current)
   const zoomed = floor?.rooms.find((r) => r.code === room) ?? null
 
+  const menu = opened && data ? menuOf(opened.target, data, gameId) : null
+  const choose = (item: MenuItem) => {
+    setOpened(null)
+    if ('to' in item) {
+      void navigate(item.to)
+      return
+    }
+    send.mutate(item.command, {
+      onSuccess: () => setDone(`Done: ${item.label}.`),
+      onError: (error) => setDone(`Refused: ${error.message}`),
+    })
+  }
+  // From the lists under the view (keyboard and touch): the menu opens in the view's corner.
+  const listed = (target: Target) => () => openMenu(target, 12, 12)
+
   const onKey = (e: KeyboardEvent<HTMLDivElement>) => {
+    if (e.key === 'Escape' && opened) {
+      e.preventDefault()
+      setOpened(null)
+      return
+    }
     const c = command(e.key)
     if (!c) return
     e.preventDefault()
@@ -608,7 +672,7 @@ export function OfficePage() {
   return (
     <Page
       title="Office"
-      subtitle={`${building.data.name}. Click a room to look closer, or a desk, a person or a piece of furniture to open its screen.`}
+      subtitle={`${building.data.name}. Click a room to look closer, or a desk, a person or a piece of furniture to open its screen; right-click any of them for its actions.`}
     >
       <div
         className="flex flex-wrap items-center gap-2"
@@ -674,15 +738,17 @@ export function OfficePage() {
             }
             aria-hidden
           >
-            <Scene
-              floor={floor}
-              room={room}
-              turn={turn}
-              hover={setHovered}
-              go={navigate}
-              onZoom={setRoom}
-              onRate={setFps}
-            />
+            <Menus.Provider value={openMenu}>
+              <Scene
+                floor={floor}
+                room={room}
+                turn={turn}
+                hover={setHovered}
+                go={navigate}
+                onZoom={setRoom}
+                onRate={setFps}
+              />
+            </Menus.Provider>
           </Canvas>
         ) : floorData.isError ? (
           <Failed error={floorData.error} />
@@ -710,6 +776,48 @@ export function OfficePage() {
           {zoomed ? ` › ${zoomed.name}` : ''}
           {floors.length > 1 ? ` (${index + 1} of ${floors.length})` : ''}
         </p>
+        {menu && opened && (
+          <div
+            role="menu"
+            aria-label={`Actions: ${menu.title}`}
+            data-testid="office-menu"
+            className="absolute z-10 max-h-[70%] w-80 overflow-y-auto rounded border border-slate-200 bg-white py-1 text-sm shadow-lg"
+            style={{ left: opened.x, top: opened.y }}
+            onContextMenu={(e) => e.preventDefault()}
+          >
+            <p className="px-3 py-1 text-xs font-medium text-slate-500">{menu.title}</p>
+            {menu.items.map((item, i) => (
+              <button
+                key={item.label}
+                type="button"
+                role="menuitem"
+                autoFocus={i === 0}
+                disabled={send.isPending}
+                onClick={() => choose(item)}
+                className="block w-full px-3 py-1 text-left hover:bg-slate-50 focus:bg-slate-100 focus:outline-none disabled:opacity-50"
+              >
+                {item.label}
+              </button>
+            ))}
+            <button
+              type="button"
+              role="menuitem"
+              onClick={() => setOpened(null)}
+              className="block w-full px-3 py-1 text-left text-slate-500 hover:bg-slate-50"
+            >
+              Close
+            </button>
+          </div>
+        )}
+        {done && (
+          <p
+            role="status"
+            data-testid="office-done"
+            className={`absolute right-3 top-3 max-w-[40%] rounded px-3 py-1.5 text-sm shadow ${done.startsWith('Refused') ? 'bg-red-50 text-red-800' : 'bg-emerald-50 text-emerald-800'}`}
+          >
+            {done}
+          </p>
+        )}
         {fps !== null && (
           <p className="absolute right-3 bottom-2 text-xs text-slate-400" data-testid="fps">
             {fps} frames a second
@@ -729,7 +837,14 @@ export function OfficePage() {
                     <Link to={r.to} className="text-brand hover:underline">
                       {r.name}
                     </Link>
-                    : {r.summary}
+                    : {r.summary}{' '}
+                    <button
+                      type="button"
+                      className="text-xs text-slate-500 underline hover:text-brand"
+                      onClick={listed({ room: r.code })}
+                    >
+                      Actions
+                    </button>
                     {r.details.length > 0 && (
                       <ul className="ml-4 list-disc text-slate-600">
                         {r.details.map((line) => (
@@ -751,7 +866,14 @@ export function OfficePage() {
                     <li key={d.key}>
                       <Link to={d.to} className="text-brand hover:underline">
                         {d.label}
-                      </Link>
+                      </Link>{' '}
+                      <button
+                        type="button"
+                        className="text-xs text-slate-500 underline hover:text-brand"
+                        onClick={listed({ person: d.key })}
+                      >
+                        Actions
+                      </button>
                     </li>
                   ))}
                   {empty.length > 0 && (

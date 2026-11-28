@@ -4,7 +4,8 @@
 rarely changing. ``GET /games/<id>/office/<floor>/`` is what that floor draws, and only
 that: its rooms with a line on each, the people who sit there and what they are doing,
 and the queue or the systems where the floor has them. The 3D page asks for the floor in
-view every two seconds. Both are read only, for any role.
+view every two seconds. Both are read only, for any role; the menus the floor offers
+send their actions to the 2D screens' own endpoints (P4.7, ``officeacts``).
 """
 
 from __future__ import annotations
@@ -20,7 +21,7 @@ from rest_framework.response import Response
 from apps.org.models import Employee
 from apps.workitems.models import ItemStatus, WorkItem
 
-from . import building, executive, ground, it, places, startup, teams
+from . import building, executive, ground, it, officeacts, places, startup, teams
 from .api import _game
 from .clock import TICK_MINUTES, TICKS_PER_DAY
 from .models import ComplianceFinding, Game, Incident
@@ -89,6 +90,7 @@ def _staff(game: Game, here: building.Floor) -> list[dict[str, Any]]:
                 "doing": doing,
                 "item": w.item,
                 "morale": e.morale,
+                "away": e.away_until_tick > game.current_tick,
             }
         )
     return people
@@ -417,6 +419,7 @@ def floor_view(request: Request, game_id: int, floor: str) -> Response:
                 for r in found.rooms
             ],
             "staff": people,
+            "acts": officeacts.acts(game, found, today),  # what the menus offer (P4.7)
             "after_hours": places.after_hours(game),
             "time": _time(game),
             **extra,
