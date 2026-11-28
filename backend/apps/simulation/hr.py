@@ -90,15 +90,12 @@ def candidates_for(game: Game, period: date) -> list[Candidate]:
 
 
 def hire(game: Game, candidate: Candidate, on: date) -> Employee:
-    from .startup import OFFICES, desks_free
+    from .startup import why_no_hire
 
     if candidate.hired:
         raise HRError(f"{candidate} has already been hired")
-    office = game.organization.office
-    if not office:
-        raise HRError("Staff need desks: rent an office first")
-    if desks_free(game) <= 0:
-        raise HRError(f"Every desk in the office is taken ({OFFICES[office].desks})")
+    if (reason := why_no_hire(game)) is not None:
+        raise HRError(reason)
     candidate.hired = True
     candidate.save(update_fields=["hired"])
     number = game.organization.allocate("last_employee_seq")

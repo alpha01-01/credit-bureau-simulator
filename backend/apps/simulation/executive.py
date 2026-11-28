@@ -36,6 +36,7 @@ from apps.bureau.quality.models import Dispute, DisputeStatus, RegulatoryReturn
 from apps.finance import budget
 
 from . import building, compliance, missions, places
+from .board import reviews_on
 from .models import (
     BoardReview,
     ComplianceFinding,
@@ -52,7 +53,6 @@ DIRECTORS = (
     "Non-executive director",
     "Non-executive director",
 )
-QUARTER_MONTHS = (1, 4, 7, 10)
 FINDING_WORDS = {
     "CONSENT_MISSING": "enquiries without consent on file",
     "ACCESS_REVIEW_DUE": "the quarterly access review due",
@@ -91,13 +91,17 @@ def in_session(game: Game) -> BoardReview | None:
     )
 
 
+def _next_month(day: date) -> date:
+    return date(day.year + day.month // 12, day.month % 12 + 1, 1)
+
+
 def board(game: Game, today: date) -> dict[str, Any]:
     """The boardroom's state: in session, the last review, and when the next is due."""
     last = BoardReview.objects.filter(game=game).order_by("-period").first()
-    month = next(
-        (m for m in QUARTER_MONTHS if m > today.month), QUARTER_MONTHS[0]
-    )  # the next quarter's first month
-    year = today.year + (month <= today.month)
+    # The next month the board reviews in (a startup's first review is after its year).
+    due = _next_month(today)
+    while not reviews_on(game, due):
+        due = _next_month(due)
     return {
         "in_session": in_session(game) is not None,
         "last": None
@@ -110,7 +114,7 @@ def board(game: Game, today: date) -> dict[str, Any]:
             "words": VERDICTS.get(last.verdict, last.verdict.lower()),
             "detail": last.detail,
         },
-        "next_on": date(year, month, 1),
+        "next_on": due,
     }
 
 

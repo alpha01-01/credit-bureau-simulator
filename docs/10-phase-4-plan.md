@@ -346,7 +346,7 @@ The first floor comes before the others because the trial already started it and
 6. **The low-spec laptop.** Which machine stands for a school's slowest laptop? If the owner has access to one, its make and model; otherwise a stated profile (for example, integrated graphics, 8 GB of memory, a 1366×768 screen), with the dev laptop throttled to match.
 7. **The office's place in the game.** Recommendation: the Office stays one screen in the menu, as today, and the dashboard stays the home screen. The player may set the Office as their home screen in the assistance settings.
 8. **GitHub CI:** still open from Phase 3.
-9. **A Startup's path to the building (P4.8).** Today a Startup can rent at most the standard office floor (45 desks). Recommendation: a third option, **the building**, at a rent and fit-out set from R14, so a Startup that grows can move into the three floors. The other choice is to leave a Startup on its one floor for Version 1.
+9. **A Startup's path to the building (P4.8).** Today a Startup can rent at most the standard office floor (45 desks). Recommendation: a third option, **the building**, at a rent and fit-out set from R14, so a Startup that grows can move into the three floors. The other choice is to leave a Startup on its one floor for Version 1. **Built in P4.8 with placeholder figures until R14 is supplied** (A-097).
 
 ---
 

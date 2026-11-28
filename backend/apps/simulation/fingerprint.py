@@ -147,7 +147,8 @@ def _fingerprint(game: Game) -> _Hasher:
           bureau.rule_overrides, bureau.matching_tooling, bureau.match_auto_link,
           bureau.match_review, game.role, bureau.retention_years, bureau.bill_approval_limit,
           bureau.closed_through, bureau.support_staff, game.scenario, game.difficulty,
-          game.parameters, bureau.office, bureau.has_systems, bureau.it_ready_on)],
+          game.parameters, bureau.office, bureau.office_since, bureau.has_systems,
+          bureau.it_ready_on)],
     )  # fmt: skip
     _section(
         h,

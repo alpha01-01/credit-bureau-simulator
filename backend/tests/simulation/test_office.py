@@ -91,7 +91,9 @@ def test_the_building_has_the_prds_three_floors_and_every_room_opens_a_screen() 
     sat = {d for f in building.ESTABLISHED_BUILDING for r in f.rooms for d in r.departments}
     assert {"DATA_OPERATIONS", "COMPLIANCE", "SALES", "FINANCE", "DATA_ANALYTICS"} <= sat
     assert set(building.STARTUP_OFFICES) == set(startup.OFFICES)
-    for fs in building.STARTUP_OFFICES.values():
+    assert building.STARTUP_OFFICES["BUILDING"] == building.ESTABLISHED_BUILDING  # P4.8
+    for code in ("SMALL", "STANDARD"):
+        fs = building.STARTUP_OFFICES[code]
         assert len(fs) == 1 and len(fs[0].rooms) < sum(
             len(f.rooms) for f in building.ESTABLISHED_BUILDING
         )

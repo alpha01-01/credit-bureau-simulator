@@ -26,7 +26,8 @@ from .api import _game
 from .clock import TICK_MINUTES, TICKS_PER_DAY
 from .models import ComplianceFinding, Game, Incident
 
-MIN_DESKS = 6  # an established department's room shows room to hire
+MIN_DESKS = 6  # Data Operations' desks in the building, while there is room to hire
+SPARE_DESKS = 2  # ... and at least this many empty ones beyond its staff (P4.8)
 MIN_SUPPORT_DESKS = 2  # tickets pile up on them when there are no agents
 
 
@@ -126,10 +127,27 @@ def _desks(game: Game, room: building.Room, people: list[dict[str, Any]]) -> int
         found = startup.office(game)
         return found.desks if found is not None else here
     if "DATA_OPERATIONS" in room.departments:  # the department the bureau hires into
-        return max(MIN_DESKS, here)
+        # An empty desk is room to hire, so none is drawn once every desk is taken.
+        spare = max(MIN_DESKS - here, SPARE_DESKS)
+        return here + max(0, min(spare, startup.desks_free(game)))
     if "CUSTOMER_SUPPORT" in room.departments:
         return max(MIN_SUPPORT_DESKS, here)
     return here
+
+
+def _capacity(game: Game, here: building.Floor) -> dict[str, Any] | None:
+    """The bureau's desks, on the floor its hires sit on, and why it cannot hire (P4.8)."""
+    found = startup.office(game)
+    room = building.desk_room(game, "DATA_OPERATIONS")  # everyone hired works there
+    if found is None or room is None or room[0].code != here.code:
+        return None
+    return {
+        "room": room[1].code,
+        "desks": found.desks,
+        "free": max(0, startup.desks_free(game)),
+        "why_no_hire": startup.why_no_hire(game),
+        "can_move": bool(startup.larger_offices(game)),
+    }
 
 
 ELSEWHERE = (
@@ -404,6 +422,8 @@ def floor_view(request: Request, game_id: int, floor: str) -> Response:
             "capacity": org.it_capacity,
             **teams.server_room(game, incident, today),
         }
+    if (capacity := _capacity(game, found)) is not None:
+        extra["capacity"] = capacity
     return Response(
         {
             **_plain(found),
