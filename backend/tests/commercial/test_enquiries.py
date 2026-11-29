@@ -6,7 +6,8 @@ expected direction; every enquiry is logged with its purpose.
 
 from __future__ import annotations
 
-from datetime import UTC, datetime
+from collections.abc import Iterator
+from datetime import UTC, datetime, timedelta
 from decimal import Decimal
 from pathlib import Path
 from typing import Any
@@ -17,10 +18,13 @@ from rest_framework.test import APIClient
 from apps.accounts.models import User
 from apps.bureau.core.models import CreditAccount, Customer, Enquiry, EnquiryOutcome, IdentifierType
 from apps.bureau.reports.enquiries import EnquiryError, enquire
+from apps.bureau.submissions.intake import due_date_for
 from apps.commercial.models import Contract, Subscriber, UsageRecord
 from apps.simulation import controls
 from apps.simulation.bridge import start_game
+from apps.simulation.clock import previous_month_end
 from apps.simulation.demand import REFERENCE_PRICE, p_enquire, update_perception
+from apps.simulation.enquiries import awaiting_first_files, handle_application
 from apps.simulation.models import (
     EnquiryJudgement,
     EventStatus,
@@ -117,6 +121,52 @@ def test_a_bureau_without_data_loses_demand(world: World) -> None:
             < loaded_views.get(subscriber_code=code).perceived_value
         )
     assert _rate(empty) < _rate(loaded)
+
+
+def _next_enquiry(
+    game: Game, waiting: Iterator[ScheduledEvent], at: datetime
+) -> tuple[Enquiry, float, float]:
+    """Put waiting applications to lenders until one checks the bureau: its view either side."""
+    for event in waiting:
+        view = SubscriberView.objects.get(game=game, subscriber_code=event.payload["lender"])
+        enquiry = handle_application(game, event.payload, at)
+        if enquiry is not None:
+            before = view.perceived_value
+            view.refresh_from_db()
+            return enquiry, before, view.perceived_value
+    raise AssertionError("no lender checked the bureau")
+
+
+def test_an_empty_bureau_is_not_blamed_until_its_first_files_are_due(world: World) -> None:
+    game = controls.advance_by(start_game(world), "hour")  # schedules the month's applications
+    due = due_date_for(previous_month_end(game.clock_start))
+    waiting = iter(
+        ScheduledEvent.objects.filter(
+            game=game, event_type=EventType.CREDIT_APPLICATION, status=EventStatus.PENDING
+        ).order_by("due_tick", "sequence")
+    )
+    assert not Customer.objects.filter(organization=game.organization).exists()
+
+    on_time = datetime(due.year, due.month, due.day, 12, tzinfo=UTC)
+    enquiry, before, after = _next_enquiry(game, waiting, on_time)
+    assert enquiry.outcome == EnquiryOutcome.NO_HIT
+    assert UsageRecord.objects.filter(enquiry=enquiry).exists()  # still billed
+    assert EnquiryJudgement.objects.get(enquiry=enquiry).outcome == "NO_HIT"  # still judged
+    assert after == before
+
+    # The day after, an empty bureau is judged like any other.
+    enquiry, before, after = _next_enquiry(game, waiting, on_time + timedelta(days=1))
+    assert enquiry.outcome == EnquiryOutcome.NO_HIT
+    assert after == pytest.approx(update_perception(before, "NO_HIT"), abs=1e-6)
+
+
+def test_a_bureau_is_judged_as_soon_as_it_holds_records(world: World) -> None:
+    game = start_game(world)
+    today = game.clock_start  # long before the first files are due
+    assert awaiting_first_files(game, today, {})
+    game = _play(game)
+    assert Customer.objects.filter(organization=game.organization).exists()
+    assert not awaiting_first_files(game, today, {})
 
 
 # --- Every enquiry is logged, billed and judged --------------------------------------------

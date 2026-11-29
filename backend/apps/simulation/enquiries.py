@@ -15,9 +15,10 @@ from typing import Any
 
 from django.db.models import Q
 
-from apps.bureau.core.models import Enquiry, IdentifierType
+from apps.bureau.core.models import Customer, Enquiry, IdentifierType
 from apps.bureau.providers.models import Institution
 from apps.bureau.reports.enquiries import BUSINESS_REPORT, enquire
+from apps.bureau.submissions.intake import due_date_for
 from apps.commercial.models import Contract, Product, Subscriber, UsageRecord
 from apps.commercial.usage import active_contract, record_usage
 from apps.standards.calendar import next_working_day
@@ -25,7 +26,7 @@ from apps.world.generation.rng import stream
 from apps.world.models import Lender, Loan, LoanApplication
 
 from . import compliance, duties, it, lending, products, scoreproduct
-from .clock import DAY_START, TICK_MINUTES, TICKS_PER_DAY, Calendar
+from .clock import DAY_START, TICK_MINUTES, TICKS_PER_DAY, Calendar, previous_month_end
 from .consequences import trace
 from .demand import REFERENCE_PRICE, p_enquire, update_perception
 from .feed import AT_RISK, RECOVERED, Feed
@@ -279,7 +280,8 @@ def handle_application(
     view.enquiries += 1
     view.hits += int(hit)
     view.wrong_person += int(outcome == "WRONG_PERSON")
-    view.perceived_value = round(update_perception(view.perceived_value, outcome), 6)
+    if hit or not awaiting_first_files(game, at.date(), memo):
+        view.perceived_value = round(update_perception(view.perceived_value, outcome), 6)
     lending.decide(game, application, code, enquiry.report, tick)  # acts on the report (P2.8)
     if hit:
         chains = trace(game, enquiry, borrower, code, tick, at)
@@ -294,6 +296,22 @@ def handle_application(
             view.at_risk = False
             feed.subscriber_mood(subscriber.subscriber_name, at_risk=False)
     return enquiry
+
+
+def awaiting_first_files(game: Game, today: date, memo: dict[Any, Any]) -> bool:
+    """Is the bureau still empty, with its providers' first files not yet overdue?
+
+    Lenders know a new bureau has nothing to find until then, so "no record found" does
+    not count against it (A-045). It does once any customer is loaded, or once the first
+    files' due date has passed: a bureau that never loads data still loses its lenders.
+    """
+    key = ("awaiting-first-files", today)
+    if key not in memo:
+        memo[key] = (
+            today <= due_date_for(previous_month_end(game.clock_start))
+            and not Customer.objects.filter(organization=game.organization).exists()
+        )
+    return bool(memo[key])
 
 
 def _has_reported_credit(
