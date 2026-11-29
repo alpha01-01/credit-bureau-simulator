@@ -13,20 +13,29 @@ test('a player signs in, starts a bureau and plays its first days', async ({ pag
   await page.getByRole('button', { name: 'Sign in' }).click()
   await expect(page.getByRole('heading', { name: 'Your games' })).toBeVisible()
 
-  // A new bureau (no history) on the first world: quick to prepare.
-  const worlds = await page.getByLabel('World').locator('option').count()
-  await page.getByLabel('World').selectOption({ index: worlds - 1 }) // the newest world
-  await page.getByLabel('Bureau history').selectOption({ label: 'None: a new bureau' })
+  // A new bureau (no history) on the newest world: quick to prepare. By role,
+  // because a scenario's label also mentions a world.
+  const world = page.getByRole('combobox', { name: 'World', exact: true })
+  await expect(world.locator('option').nth(1)).toBeAttached() // the worlds have loaded
+  const options = await world.locator('option').count()
+  await world.selectOption({ index: options - 1 })
+  await page.getByLabel('Bureau history').selectOption('0')
   await page.getByRole('button', { name: 'Start game' }).click()
   await expect(page.getByRole('heading', { name: 'Morning briefing' })).toBeVisible()
   await expect(page.getByTestId('game-clock')).toContainText('4 Jan 2027')
 
-  // Play to the end of the first few days.
-  for (let i = 0; i < 3; i++) {
-    await page.getByRole('button', { name: 'End of day' }).click()
-    await expect(page.getByRole('button', { name: 'End of day' })).toBeEnabled({ timeout: 120_000 })
+  // Play to the end of the third day. Critical notices stop the clock on the
+  // way, so a day can take several presses; each must move the clock on.
+  const clock = page.getByTestId('game-clock')
+  const endOfDay = page.getByRole('button', { name: 'End of day' })
+  const thirdDay = '6 Jan 2027 · 17:00'
+  for (let i = 0; i < 20 && !(await clock.innerText()).includes(thirdDay); i++) {
+    const before = await clock.innerText()
+    await endOfDay.click()
+    await expect(clock).not.toHaveText(before, { timeout: 120_000 })
+    await expect(endOfDay).toBeEnabled()
   }
-  await expect(page.getByTestId('game-clock')).toContainText('17:00')
+  await expect(clock).toContainText(thirdDay)
 
   // The dashboard's figures drill down to their records.
   await page.getByRole('link', { name: 'Dashboard' }).click()
