@@ -12,6 +12,7 @@ import {
   useGames,
   useWorlds,
 } from '../api/game'
+import { homeOf } from '../lib/home'
 import { formatClock, money } from '../lib/format'
 import { Card, Empty, Failed, Loading, Page } from '../components/ui'
 
@@ -33,7 +34,7 @@ export function GamesPage() {
         {games.data?.map((g) => (
           <li key={g.id}>
             <Link
-              to={`/games/${g.id}`}
+              to={homeOf(g.id)}
               className="flex flex-wrap items-center justify-between gap-2 rounded-lg border border-slate-200 bg-white px-4 py-3 hover:border-brand"
             >
               <span className="font-medium">

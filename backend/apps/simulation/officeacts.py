@@ -126,7 +126,7 @@ def meetings(game: Game, here: building.Floor) -> list[dict[str, Any]]:
                 "room": room[1].code,
                 "kind": places.REVIEW,
                 "title": f"the Data Quality Review for {review.period:%B %Y}",
-                "screen": f"reviews/{review.period.isoformat()}",
+                "screen": f"reviews/{review.period:%Y-%m}",
             }
         )
     board = executive.in_session(game)

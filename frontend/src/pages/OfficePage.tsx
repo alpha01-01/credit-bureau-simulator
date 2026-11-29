@@ -27,6 +27,10 @@
  *
  * P4.8: a startup's office is the one it rents, up to the building. Empty desks are room
  * to hire; a full office says why nobody can be hired, in the words hiring refuses with.
+ *
+ * P4.9: everything drawn can be reached and opened by keyboard, with a marker over what
+ * is chosen, and is listed under the view; every state has a shape as well as a colour;
+ * a computer that cannot draw in 3D still gets the lists and the keys.
  */
 import { Canvas, type ThreeEvent, useFrame, useThree } from '@react-three/fiber'
 import {
@@ -42,6 +46,7 @@ import {
 import { Link, useNavigate, useSearchParams } from 'react-router'
 import {
   BoxGeometry,
+  type BufferGeometry,
   CylinderGeometry,
   type Group,
   IcosahedronGeometry,
@@ -62,8 +67,12 @@ import {
   type Floor,
   fitZoom,
   framing,
+  furnitureList,
   type LaidRoom,
   layOut,
+  type Mark,
+  nextThing,
+  SHAPES,
   type Turn,
   turned,
 } from '../lib/office'
@@ -141,6 +150,15 @@ function material(colour: string): MeshStandardMaterial {
   return m
 }
 const TROUSERS = '#334155'
+
+/** The shape that says what a person's colour says (P4.9). */
+const MARKS: Record<Exclude<Mark, 'none'>, { shape: BufferGeometry; y: number }> = {
+  ball: { shape: new IcosahedronGeometry(0.22, 1), y: 1.85 },
+  block: { shape: new BoxGeometry(0.38, 0.38, 0.38), y: 1.85 },
+  cup: { shape: new CylinderGeometry(0.28, 0.14, 0.46, 8), y: 1.88 },
+  cone: { shape: new CylinderGeometry(0, 0.3, 0.6, 4), y: 1.92 },
+  hat: { shape: new CylinderGeometry(0.46, 0.46, 0.08, 12), y: 1.38 },
+}
 const SEATED_DROP = -0.05 // hips from standing height (0.5) to the chair's seat (0.45)
 
 /** The moving parts of one figure, set every frame from its actor. */
@@ -179,6 +197,7 @@ function Body({
     return () => onParts(key, null)
   }, [key, onParts])
   const shirt = material(actor.figure.colour)
+  const mark = actor.figure.mark === 'none' ? null : MARKS[actor.figure.mark]
   const open = useContext(Menus)
   return (
     <group
@@ -212,6 +231,7 @@ function Body({
         </group>
       ))}
       <mesh geometry={HEAD} material={material(COLOURS.skin)} position={[0, 1.22, 0]} />
+      {mark && <mesh geometry={mark.shape} material={shirt} position={[0, mark.y, 0]} />}
     </group>
   )
 }
@@ -274,22 +294,27 @@ function Stairs({ at }: { at: Point }) {
   )
 }
 
-/** A workstation: desk, screen and chair; the screen lit by what is on it (P4.4). */
-function Workstation({ screen = COLOURS.screen }: { screen?: string }) {
-  const lit = screen !== COLOURS.screen
+/**
+ * A workstation: desk, screen and chair. The screen is lit by what is on it (P4.4): its
+ * left half for a draft, all of it for a deployed scorecard (P4.9).
+ */
+function Workstation({ screen = COLOURS.screen, lit = 0 }: { screen?: string; lit?: number }) {
   return (
     <>
       <Box size={[1.4, 0.08, 0.8]} at={[0, 0.75, 0]} colour={COLOURS.deskTop} />
       <Box size={[1.3, 0.7, 0.1]} at={[0, 0.36, -0.3]} colour={COLOURS.desk} />
-      <mesh position={[0, 1.0, -0.2]}>
-        <boxGeometry args={[0.5, 0.35, 0.05]} />
-        <meshStandardMaterial
-          color={screen}
-          emissive={screen}
-          emissiveIntensity={lit ? 0.6 : 0}
-          flatShading
-        />
-      </mesh>
+      <Box size={[0.5, 0.35, 0.05]} at={[0, 1.0, -0.2]} colour={COLOURS.screen} />
+      {lit > 0 && (
+        <mesh position={[-0.25 + 0.25 * lit, 1.0, -0.2]}>
+          <boxGeometry args={[0.5 * lit, 0.36, 0.07]} />
+          <meshStandardMaterial
+            color={screen}
+            emissive={screen}
+            emissiveIntensity={0.6}
+            flatShading
+          />
+        </mesh>
+      )}
       <Box size={[0.5, 0.45, 0.5]} at={[0, 0.23, 0.75]} colour={COLOURS.seat} />
     </>
   )
@@ -297,10 +322,10 @@ function Workstation({ screen = COLOURS.screen }: { screen?: string }) {
 
 function DeskGroup({ desk, hover, go }: { desk: Desk; hover: Hover; go: Go }) {
   const open = useContext(Menus)
-  const target = { person: desk.person?.number, room: desk.room }
+  const target = { person: desk.person?.number, room: desk.room, to: desk.to }
   return (
     <group position={desk.position} {...pickable(desk, hover, go, target, open)}>
-      <Workstation screen={desk.screen} />
+      <Workstation screen={desk.screen} lit={desk.lit} />
       {desk.progress !== null && (
         // A product's progress: a bar along the desk's front, filled as far as it has got.
         <>
@@ -324,7 +349,10 @@ function DeskGroup({ desk, hover, go }: { desk: Desk; hover: Hover; go: Go }) {
   )
 }
 
-/** A server rack: green lights, red ones blinking while the systems are down, or dark. */
+/**
+ * A server rack: steady green lights; red ones blinking, with a cone on top, while the
+ * systems are down; or no lights before they are set up (P4.9: never by colour alone).
+ */
 function Rack({ lights }: { lights: Floor['lights'] }) {
   const leds = useRef<Mesh[]>([])
   useFrame(({ clock }) => {
@@ -334,23 +362,29 @@ function Rack({ lights }: { lights: Floor['lights'] }) {
       material.emissiveIntensity = on ? 1.2 : 0.1
     }
   })
-  const colour =
-    lights === 'down' ? COLOURS.rackDown : lights === 'off' ? COLOURS.rackOff : COLOURS.rackOk
+  const colour = lights === 'down' ? COLOURS.rackDown : COLOURS.rackOk
   return (
     <>
       <Box size={[0.9, 2.2, 0.8]} at={[0, 1.1, 0]} colour={COLOURS.rack} />
-      {[0.5, 0.9, 1.3, 1.7].map((y, i) => (
-        <mesh
-          key={y}
-          position={[0.3, y, 0.41]}
-          ref={(m) => {
-            if (m) leds.current[i] = m
-          }}
-        >
-          <boxGeometry args={[0.12, 0.06, 0.02]} />
-          <meshStandardMaterial color={colour} emissive={colour} emissiveIntensity={1.2} />
+      {lights === 'down' && (
+        <mesh position={[0, 2.5, 0]}>
+          <cylinderGeometry args={[0, 0.3, 0.6, 4]} />
+          <meshStandardMaterial color={colour} flatShading />
         </mesh>
-      ))}
+      )}
+      {lights !== 'off' &&
+        [0.5, 0.9, 1.3, 1.7].map((y, i) => (
+          <mesh
+            key={y}
+            position={[0.3, y, 0.41]}
+            ref={(m) => {
+              if (m) leds.current[i] = m
+            }}
+          >
+            <boxGeometry args={[0.12, 0.06, 0.02]} />
+            <meshStandardMaterial color={colour} emissive={colour} emissiveIntensity={1.2} />
+          </mesh>
+        ))}
     </>
   )
 }
@@ -383,7 +417,7 @@ function FixtureMesh({
   return (
     <group
       position={fixture.position}
-      {...pickable(fixture, hover, go, { room: fixture.room }, open)}
+      {...pickable(fixture, hover, go, { room: fixture.room, to: fixture.to }, open)}
     >
       {fixture.kind === 'workstation' && <Workstation />}
       {fixture.kind === 'table' && <Table />}
@@ -526,8 +560,35 @@ function FrameMeter({ onRate }: { onRate: (fps: number) => void }) {
   return null
 }
 
+/** Points down at what the keyboard has chosen (P4.9). */
+function Marker({ at }: { at: Point }) {
+  return (
+    <mesh position={at}>
+      <cylinderGeometry args={[0.28, 0, 0.6, 4]} />
+      <meshStandardMaterial
+        color="#be185d"
+        emissive="#be185d"
+        emissiveIntensity={0.7}
+        flatShading
+      />
+    </mesh>
+  )
+}
+
+/** Whether this computer can draw in 3D: asked first, as React Three Fiber fails if not. */
+function canDraw(): boolean {
+  try {
+    const gl = document.createElement('canvas').getContext('webgl2')
+    gl?.getExtension('WEBGL_lose_context')?.loseContext() // let the browser have it back
+    return gl !== null
+  } catch {
+    return false
+  }
+}
+
 function Scene({
   floor,
+  chosen,
   room,
   turn,
   hover,
@@ -536,6 +597,8 @@ function Scene({
   onRate,
 }: {
   floor: Floor
+  /** Where the marker stands, over what the keyboard has chosen. */
+  chosen: Point | null
   room: string | null
   turn: Turn
   hover: Hover
@@ -566,6 +629,7 @@ function Scene({
       {floor.fixtures.map((f) => (
         <FixtureMesh key={f.key} fixture={f} lights={floor.lights} hover={hover} go={go} />
       ))}
+      {chosen && <Marker at={chosen} />}
       <CameraRig target={view.target} area={view.size} turn={turn} />
       <FrameMeter onRate={onRate} />
     </>
@@ -573,7 +637,7 @@ function Scene({
 }
 
 const KEY_HELP =
-  'Keys: Page Up and Page Down change floor; the arrow keys (or Q and E) turn the view; 1 to 9 look closer at a room; Escape shows the whole floor.'
+  'Keys, once the view is selected: Page Up and Page Down change floor; Left and Right (or Q and E) turn the view; 1 to 9 look closer at a room; Up and Down choose the next thing in view, Enter opens it and M opens its actions; Escape shows the whole floor.'
 
 export function OfficePage() {
   const gameId = useGameId()
@@ -585,9 +649,11 @@ export function OfficePage() {
   const current =
     floors.find((f) => f.code === asked) ?? floors.find((f) => f.code === 'first') ?? floors[0]
   const floorData = useOfficeFloor(gameId, current?.code ?? null)
-  // The budget's busiest case (dev only): ?crowd=45 fills the floor and moves everyone
-  // between their desks and a meeting room every four seconds.
-  const crowd = import.meta.env.DEV ? Number(params.get('crowd')) || 0 : 0
+  // The budget's busiest case: ?crowd=45 fills the floor and moves everyone between their
+  // desks and a meeting room every four seconds. Only on the dev server, or in a build made
+  // to be measured (VITE_OFFICE_CROWD=1, P4.9); never in an ordinary build.
+  const measuring = import.meta.env.DEV || import.meta.env.VITE_OFFICE_CROWD === '1'
+  const crowd = measuring ? Number(params.get('crowd')) || 0 : 0
   const phase = crowd ? Math.floor(floorData.dataUpdatedAt / 4000) : 0
   const data = floorData.data
   const code = current?.code ?? null
@@ -606,10 +672,21 @@ export function OfficePage() {
   const [opened, setOpened] = useState<{ target: Target; x: number; y: number } | null>(null)
   const [done, setDone] = useState<string | null>(null)
   const send = useOfficeCommand(gameId)
+  const [drawable] = useState(canDraw)
+  // What the keyboard has chosen (P4.9), and what had the focus before a menu took it.
+  const [chosenKey, setChosenKey] = useState<string | null>(null)
+  const cameFrom = useRef<HTMLElement | null>(null)
   const openMenu = useCallback((target: Target, x: number, y: number) => {
+    const focused = document.activeElement
+    if (focused instanceof HTMLElement && !focused.closest('[role=menu]'))
+      cameFrom.current = focused
     setDone(null)
     setOpened({ target, x, y })
   }, [])
+  const closeMenu = () => {
+    setOpened(null)
+    cameFrom.current?.focus()
+  }
 
   if (building.isPending) return <Loading what="the office" />
   if (building.isError) return <Failed error={building.error} />
@@ -630,6 +707,7 @@ export function OfficePage() {
     setRoom(null)
     setOpened(null)
     setHovered(null)
+    setChosenKey(null)
     setParams({ floor: code }, { replace: true })
   }
   const index = floors.indexOf(current)
@@ -637,11 +715,12 @@ export function OfficePage() {
 
   const menu = opened && data ? menuOf(opened.target, data, gameId) : null
   const choose = (item: MenuItem) => {
-    setOpened(null)
     if ('to' in item) {
+      setOpened(null)
       void navigate(item.to)
       return
     }
+    closeMenu()
     send.mutate(item.command, {
       onSuccess: () => setDone(`Done: ${item.label}.`),
       onError: (error) => setDone(`Refused: ${error.message}`),
@@ -650,27 +729,61 @@ export function OfficePage() {
   // From the lists under the view (keyboard and touch): the menu opens in the view's corner.
   const listed = (target: Target) => () => openMenu(target, 12, 12)
 
+  // Looking closer at a room, the keyboard moves through what is in it.
+  const things = floor?.things.filter((t) => !zoomed || t.room === zoomed.code) ?? []
+  const chosen = things.find((t) => t.key === chosenKey) ?? null
+
   const onKey = (e: KeyboardEvent<HTMLDivElement>) => {
     if (e.key === 'Escape' && opened) {
       e.preventDefault()
-      setOpened(null)
+      closeMenu()
       return
     }
+    // Only the view's own keys: not those pressed in its menu or on a link over it.
+    if (e.target !== e.currentTarget || e.ctrlKey || e.altKey || e.metaKey) return
     const c = command(e.key)
     if (!c) return
     e.preventDefault()
+    if (c.type === 'thing') {
+      setHovered(null)
+      setChosenKey(nextThing(things, chosenKey, c.by)?.key ?? null)
+      return
+    }
+    if (c.type === 'open') {
+      if (chosen) void navigate(chosen.to)
+      return
+    }
+    if (c.type === 'menu') {
+      if (!chosen || !data) return
+      if (menuOf(chosen.target, data, gameId)) openMenu(chosen.target, 12, 12)
+      else setDone('There is nothing to do here.')
+      return
+    }
     if (c.type === 'floor') {
       const next = floors[index + c.by]
       if (next) goFloor(next.code)
     } else if (c.type === 'turn') setTurn((t) => turned(t, c.by))
-    else if (c.type === 'whole') setRoom(null)
-    else {
+    else if (c.type === 'whole') {
+      setRoom(null)
+      setChosenKey(null)
+    } else {
       const r = floor?.rooms.find((x) => x.index === c.index)
       if (r) setRoom(r.code)
     }
   }
 
+  const onMenuKey = (e: KeyboardEvent<HTMLDivElement>) => {
+    const items = [...e.currentTarget.querySelectorAll<HTMLElement>('[role=menuitem]')]
+    const i = items.findIndex((x) => x === document.activeElement)
+    const to = { ArrowDown: i + 1, ArrowUp: i - 1, Home: 0, End: -1 }[e.key]
+    if (to === undefined) return
+    e.preventDefault()
+    items.at(to % items.length)?.focus()
+  }
+
   const people = floor?.people ?? []
+  const furniture = floor ? furnitureList(floor) : []
+  const deskOf = new Map(floor?.desks.map((d) => [d.person?.number, d.shows]))
   const empty = floor?.desks.filter((d) => !d.person && d.hiring) ?? []
   return (
     <Page
@@ -729,21 +842,25 @@ export function OfficePage() {
         onKeyDown={onKey}
         data-testid="office-view"
       >
-        {floor ? (
+        {floor && !drawable ? (
+          <p
+            className="flex h-full items-center justify-center p-4 text-center text-sm text-slate-700"
+            data-testid="office-undrawable"
+          >
+            This computer cannot draw the 3D office. Everything it shows is listed below, and the
+            keys still work here.
+          </p>
+        ) : floor ? (
           <Canvas
             orthographic
             camera={{ position: [11, 10, 13], zoom: 30, near: 0.1, far: 200 }}
             dpr={[1, 2]}
-            fallback={
-              <p className="p-4 text-sm text-slate-600">
-                This computer cannot draw the 3D office. Everything it shows is listed below.
-              </p>
-            }
             aria-hidden
           >
             <Menus.Provider value={openMenu}>
               <Scene
                 floor={floor}
+                chosen={chosen?.at ?? null}
                 room={room}
                 turn={turn}
                 hover={setHovered}
@@ -761,7 +878,7 @@ export function OfficePage() {
         {/* The label, then the room's details under it, however many lines the label takes. */}
         <div className="pointer-events-none absolute top-3 left-3 flex max-w-[70%] flex-col items-start gap-1.5">
           <p className="rounded bg-slate-900/80 px-3 py-1.5 text-sm text-white empty:hidden">
-            {hovered ?? (zoomed ? zoomed.label : '')}
+            {hovered ?? chosen?.label ?? zoomed?.label ?? ''}
           </p>
           {zoomed && zoomed.details.length > 0 && (
             <ul
@@ -774,6 +891,9 @@ export function OfficePage() {
             </ul>
           )}
         </div>
+        <p className="sr-only" role="status" data-testid="office-chosen">
+          {chosen?.label ?? ''}
+        </p>
         {floor?.full && (
           <p
             role="status"
@@ -788,7 +908,10 @@ export function OfficePage() {
             )}
           </p>
         )}
-        <p className="absolute bottom-2 left-3 text-xs text-slate-400" data-testid="office-place">
+        <p
+          className="absolute bottom-2 left-3 rounded bg-white/80 px-1 text-xs text-slate-600"
+          data-testid="office-place"
+        >
           {current.name}
           {zoomed ? ` › ${zoomed.name}` : ''}
           {floors.length > 1 ? ` (${index + 1} of ${floors.length})` : ''}
@@ -799,7 +922,12 @@ export function OfficePage() {
             aria-label={`Actions: ${menu.title}`}
             data-testid="office-menu"
             className="absolute z-10 max-h-[70%] w-80 overflow-y-auto rounded border border-slate-200 bg-white py-1 text-sm shadow-lg"
-            style={{ left: opened.x, top: opened.y }}
+            // Kept inside the view, which hides what goes over its edges.
+            style={{
+              left: `min(${opened.x}px, calc(100% - 20.5rem))`,
+              top: `min(${opened.y}px, 29%)`,
+            }}
+            onKeyDown={onMenuKey}
             onContextMenu={(e) => e.preventDefault()}
           >
             <p className="px-3 py-1 text-xs font-medium text-slate-500">{menu.title}</p>
@@ -819,8 +947,8 @@ export function OfficePage() {
             <button
               type="button"
               role="menuitem"
-              onClick={() => setOpened(null)}
-              className="block w-full px-3 py-1 text-left text-slate-500 hover:bg-slate-50"
+              onClick={closeMenu}
+              className="block w-full px-3 py-1 text-left text-slate-500 hover:bg-slate-50 focus:bg-slate-100 focus:outline-none"
             >
               Close
             </button>
@@ -836,12 +964,25 @@ export function OfficePage() {
           </p>
         )}
         {fps !== null && (
-          <p className="absolute right-3 bottom-2 text-xs text-slate-400" data-testid="fps">
+          <p
+            className="absolute right-3 bottom-2 rounded bg-white/80 px-1 text-xs text-slate-600"
+            data-testid="fps"
+          >
             {fps} frames a second
           </p>
         )}
       </div>
-      <p className="text-xs text-slate-500">{KEY_HELP}</p>
+      <p className="text-xs text-slate-600">{KEY_HELP}</p>
+      <details className="text-sm text-slate-700" data-testid="office-shapes">
+        <summary className="cursor-pointer">What the shapes mean</summary>
+        <ul className="mt-1 ml-4 list-disc">
+          {SHAPES.map(([shape, means]) => (
+            <li key={shape}>
+              {shape}: {means}
+            </li>
+          ))}
+        </ul>
+      </details>
       {floor && (
         <>
           <p className="text-sm text-slate-700">{floor.summary}</p>
@@ -884,6 +1025,7 @@ export function OfficePage() {
                       <Link to={d.to} className="text-brand hover:underline">
                         {d.label}
                       </Link>{' '}
+                      {deskOf.get(d.key)}{' '}
                       <button
                         type="button"
                         className="text-xs text-slate-500 underline hover:text-brand"
@@ -904,6 +1046,28 @@ export function OfficePage() {
                 </ul>
               )}
             </section>
+            {furniture.length > 0 && (
+              <section>
+                <h2 className="mb-1 font-medium">Furniture and empty desks</h2>
+                <ul className="space-y-1" data-testid="office-furniture">
+                  {furniture.map((t) => (
+                    <li key={t.key}>
+                      <Link to={t.to} className="text-brand hover:underline">
+                        {t.label}
+                      </Link>
+                      {t.count > 1 && ` (${t.count} of these)`}{' '}
+                      <button
+                        type="button"
+                        className="text-xs text-slate-500 underline hover:text-brand"
+                        onClick={listed(t.target)}
+                      >
+                        Actions
+                      </button>
+                    </li>
+                  ))}
+                </ul>
+              </section>
+            )}
           </div>
         </>
       )}

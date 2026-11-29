@@ -114,6 +114,10 @@ def test_each_activity_puts_the_person_in_its_place_at_its_tick(world: World) ->
     assert mine["doing"] == "presenting to the board (Boardroom, second floor)"
     review.delete()
 
+    # Its room says when the next Data Quality Review is (P4.9).
+    meeting = _rooms(_floor(client, game, "first"))["TECH_MEETING"]
+    assert meeting["summary"].endswith("10:00 to 11:00 on the first working day of each month.")
+
     # The Data Quality Review, the morning after a month's last tick, 10:00-11:00.
     game = _hours(game, 2)  # the clock at 10:00
     assert places.slot(game.current_tick + 1) == 8

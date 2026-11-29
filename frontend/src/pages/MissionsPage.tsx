@@ -10,6 +10,7 @@ import {
 } from '../api/game'
 import { useGameId } from '../app/useGameId'
 import { Badge, Card, Failed, Loading, Page } from '../components/ui'
+import { opensAtOffice, setOpensAtOffice } from '../lib/home'
 
 const TOGGLES: [keyof Assistance, string][] = [
   ['assist_accuracy', 'Show estimated accuracy on work items'],
@@ -167,6 +168,7 @@ export function MissionsPage() {
   const missions = useMissions(gameId)
   const assistance = useAssistance(gameId)
   const toggle = useGameCommand(gameId, '/assistance/')
+  const [atOffice, setAtOffice] = useState(opensAtOffice)
   const campaign = useGameCommand(gameId, '/missions/')
   if (missions.isPending || assistance.isPending) return <Loading what="the missions" />
   if (missions.isError) return <Failed error={missions.error} />
@@ -224,6 +226,17 @@ export function MissionsPage() {
           ))}
         </div>
         {toggle.isError && <Failed error={toggle.error} />}
+        <label className="mt-3 flex items-center gap-2 text-sm">
+          <input
+            type="checkbox"
+            checked={atOffice}
+            onChange={(e) => {
+              setOpensAtOffice(e.target.checked)
+              setAtOffice(e.target.checked)
+            }}
+          />
+          Open games at the Office instead of the Briefing (in this browser)
+        </label>
       </Card>
     </Page>
   )
