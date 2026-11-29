@@ -1,10 +1,10 @@
 # Version 1: exit criteria (PRD Section 25; Document 09, Section 6)
 
-Where each criterion stands at the end of Phase 3 (P3.15, 26 November 2026), and the
-evidence. As in Phase 2 (`exit-criteria.md`), a criterion is **met** when its evidence
+Where each criterion stands at the end of Phase 3 (P3.15, 26 November 2026), with
+criterion 2 added at the end of Phase 4 (P4.9, 29 November 2026), and the evidence. As in Phase 2 (`exit-criteria.md`), a criterion is **met** when its evidence
 is a passing test or a recorded result, at the depth Document 07, Section 9 sets for
 Version 1; **open** when it needs people or the owner. Phase 3's exit is criteria 1 and
-3-15: criterion 2 (the 3D office) belongs to Phase 4, with a first trial in P3.2, and
+3-15: criterion 2 (the 3D office) belongs to Phase 4 (below, The office), and
 criterion 16 (multiplayer) to Version 2.
 
 Every test named here passes in `scripts/check.py --full` on the commit that adds this
@@ -13,7 +13,7 @@ file (CI is blocked by the account's billing lock; the local full check is the g
 | # | Criterion | Status | Evidence |
 | --- | --- | --- | --- |
 | 1 | A player can establish or manage a functioning virtual credit bureau | Met | **Manage:** an Established game starts with its past loaded and settled and is useful from the first day (`test_history.py`); a scripted player completes the campaign M1-M8 from what the screens show (`test_learning.py`). **Establish:** a Startup reaches its first paid report from GHS 2,000,000 and nothing else (`test_scenarios.py::test_a_startup_reaches_its_first_paid_report_and_replays`); scripted Startups at Beginner and Expert ran six months to paying subscribers (`docs/balancing`, P3.15) |
-| 2 | The player can navigate the 3D office and interact with departments | Phase 4 | A first trial of one floor (P3.2, `test_departments.py::test_the_office_shows_who_is_where_the_queue_and_the_systems`) |
+| 2 | The player can navigate the 3D office and interact with departments | Met | **Navigate:** three floors, or the office a Startup rents, turned and looked at closely by mouse or keyboard (`office.test.ts`, `test_office.py`, `test_office_growth.py`); everything drawn can be reached and opened by keyboard and is listed under the view (`officeaccess.test.ts`, `OfficePage.test.tsx`). **Interact:** each department drawn from its own state (`test_first_floor.py`, `test_ground_floor.py`, `test_executive_floor.py`, `test_places.py`); the same actions as the 2D screens, recorded and replayed exactly, and refused outside the player's role (`test_office_actions.py`). **Played:** a month mostly from the office, by a script driving the browser (`playtests/2026-11-phase-4-office-claude.md`); playthroughs by people remain. **Budget:** met on the dev laptop and on the stated low-spec laptop (The office, below) |
 | 3 | Synthetic institutions can submit credit data | Met | Providers' monthly files from the world, individual and business (`test_provider_files.py`, `test_events.py`); files arrive on their day (`test_clock.py::test_files_arrive_on_their_day_and_are_processed_overnight`); mobile loans in their own files (`test_mobile.py`); a Startup onboards its providers (`test_scenarios.py`) |
 | 4 | The system can genuinely validate, clean and process submissions | Met | `test_pipeline.py` (validation, normalisation, drifted and repeated files, duplicates, reconciliation); player rules measured against the truth (`test_rules_feedback.py`); matching and its trade-off (`test_matching.py`); work items decided by staff or the player (`test_work_items.py`) |
 | 5 | Accepted records can be loaded into the bureau database | Met | Every observation traces to its file and row, totals reconcile, reprocessing never duplicates (`test_pipeline.py`); every processing run reconciles after three months of play (`test_exit_criteria.py`) |
@@ -72,3 +72,32 @@ review and data assets, 37 s; mission checks each tick, 15 s; rescoring everyone
 file, 13 s. Winning back a minute and a half is an increment of its own (the
 applications first). At 1x a game month is about an hour of real time, so play never
 waits on the engine; "Next event" across a month-end does.
+
+## The office (P4.9)
+
+The budget of Document 10, Section 4.1. Frames a second, over 10 seconds each, in a real
+Microsoft Edge window showing the production build, on mains power
+(`frontend/e2e/office-perf.mjs`; 29 November 2026). The dev laptop has an AMD Ryzen 7
+5800H, 8 GB of memory and a 120 Hz screen, so 120 is the most it can show. Every
+measurement used its integrated AMD Radeon graphics, not its NVIDIA card. The low-spec
+laptop is the profile the owner approved (Section 7, item 6; A-098): the same integrated
+graphics, a 1366 x 768 window and the processor slowed four times. **Its graphics could
+not be slowed, so a school laptop with weaker graphics would draw fewer frames than
+this: the office has not been tried on a real one.**
+
+| Office | Dev laptop (budget 60) | Low-spec profile (budget 30) | No graphics processor, processor slowed (no target) |
+| --- | --- | --- | --- |
+| Ground floor | 120 | 109 | 14 |
+| First floor | 120 | 117 | 13 |
+| Second floor | 120 | 119 | 16 |
+| Serviced office (a Startup's) | 120 | 111 | 16 |
+| Ridge office floor (a Startup's) | 120 | 78 | 16 |
+| First floor, 45 people walking at once | 120 | 47 | 15 |
+| Ridge floor, 45 people walking at once | 120 | 46 | 15 |
+
+| Measure | Budget | Result |
+| --- | --- | --- |
+| JavaScript memory with the office open, against the same game's dashboard | +80 MB | +6 to +10 MB; +13 MB with 45 people |
+| The office's download | 400 KB compressed | 201.7 KB, loaded only when the Office is opened |
+| Download for the rest of the game | Unchanged | P4.9 adds 0.2 KB of JavaScript (158.7 to 158.9 KB compressed). Phase 4's total change was not measured; P3.2 recorded 139 KB, and other work since then is in the difference |
+| Data from the server | One small request every 2 s, for the floor in view only | As designed since P4.1; last timed in P4.8, 21-44 ms inside the server. Not measured again in P4.9 |

@@ -16,8 +16,12 @@ export type Menu = { title: string; items: MenuItem[] }
 
 type Staff = FloorData['staff'][number]
 
-/** A menu's target: a person (by number), a room (by code), or a desk (both). */
-export type Target = { person?: string | null; room?: string | null }
+/**
+ * A menu's target: a person (by number), a room (by code), or a desk (both). ``to`` is
+ * what a click on it opens, so its menu can open that too (P4.9): the notice board is in
+ * Executive Management but opens the missions, and a desk to hire into opens Staff.
+ */
+export type Target = { person?: string | null; room?: string | null; to?: string }
 
 function personItems(s: Staff, data: FloorData, base: string): MenuItem[] {
   if (s.visitor || s.managed)
@@ -65,7 +69,10 @@ export function menuOf(target: Target, data: FloorData, gameId: number): Menu | 
   const room = target.room ? data.rooms.find((r) => r.code === target.room) : undefined
   const items: MenuItem[] = person ? personItems(person, data, base) : []
   if (room) {
-    if (!person) items.push({ label: `Open ${room.name}`, to: `${base}/${room.screen}` })
+    const roomTo = `${base}/${room.screen}`
+    if (!person && target.to && target.to !== roomTo)
+      items.push({ label: 'Open its screen', to: target.to })
+    if (!person) items.push({ label: `Open ${room.name}`, to: roomTo })
     for (const m of data.acts?.meetings ?? [])
       if (m.room === room.code) items.push({ label: `Join ${m.title}`, to: `${base}/${m.screen}` })
     items.push(...deskItems(room.code, data))

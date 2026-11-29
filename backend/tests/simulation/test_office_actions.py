@@ -256,9 +256,12 @@ def test_the_office_joins_the_meetings_being_held(world: World) -> None:
             "room": "TECH_MEETING",
             "kind": places.REVIEW,
             "title": "the Data Quality Review for December 2026",
-            "screen": "reviews/2026-12-31",
+            "screen": "reviews/2026-12",
         }
     ]
+    # The screen it joins is one that opens: its data is at the same address (P4.9).
+    opened = p.client.get(f"/api/v1/games/{game.pk}/{p.acts('first')['meetings'][0]['screen']}/")
+    assert opened.status_code == 200 and opened.json()["period"] == "2026-12"
     Game.objects.filter(pk=game.pk).update(current_tick=day_end + places.REVIEW_AFTER[-1])
     assert p.acts("first")["meetings"] == []  # 11:00: it is over
 

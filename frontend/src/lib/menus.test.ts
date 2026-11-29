@@ -112,14 +112,14 @@ describe('the office’s menus', () => {
             room: 'MEETING',
             kind: 'DATA_QUALITY_REVIEW',
             title: 'the Data Quality Review for December 2026',
-            screen: 'reviews/2026-12-31',
+            screen: 'reviews/2026-12',
           },
         ],
       },
     })
     expect(links(menuOf({ room: 'MEETING' }, held, 16))).toEqual([
       ['Open MEETING', '/games/16/reviews'],
-      ['Join the Data Quality Review for December 2026', '/games/16/reviews/2026-12-31'],
+      ['Join the Data Quality Review for December 2026', '/games/16/reviews/2026-12'],
     ])
     expect(links(menuOf({ room: 'MEETING' }, floor(), 16))).toHaveLength(1)
   })

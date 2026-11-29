@@ -219,6 +219,7 @@ def test_teams_go_home_after_hours_and_a_startup_draws_none(
         game.refresh_from_db()
     shown = _first(client, game)
     assert shown["after_hours"]
+    assert _rooms(shown)["IT"]["summary"] == "IT team of 2: gone home for the day."
     managed = [p for p in shown["staff"] if p.get("managed")]
     assert managed and {p["place"] for p in managed} == {"OUT"}
     assert {p["room"] for p in managed} == {None}

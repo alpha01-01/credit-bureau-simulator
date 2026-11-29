@@ -206,6 +206,7 @@ function walkOf(path: Point[]): Actor {
       pose: 'standing',
       facing: 0,
       colour: '#000',
+      mark: 'ball',
       label: '',
       to: '',
     },

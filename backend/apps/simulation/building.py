@@ -32,6 +32,9 @@ DEPARTMENT, FACILITY, MEETING, SERVERS, OFFICE = (
     "DEPARTMENT", "FACILITY", "MEETING", "SERVERS", "OFFICE",
 )  # fmt: skip
 
+# When the monthly review is held (places.REVIEW_AFTER: the morning after a month's end).
+REVIEWS_HELD = "10:00 to 11:00 on the first working day of each month."
+
 EVERYONE = "*"  # a room every department works in (a Startup's open-plan office)
 
 
@@ -94,7 +97,7 @@ FIRST = Floor(
         Room("SERVER_ROOM", "Server room", SERVERS, "it",
              "The bureau's systems and the data they hold."),
         Room("TECH_MEETING", "Technical meeting room", MEETING, "reviews",
-             "Where the monthly Data Quality Reviews are held."),
+             "Where the Data Quality Reviews are held: " + REVIEWS_HELD),
     ),
 )  # fmt: skip
 
@@ -132,7 +135,7 @@ STARTUP_OFFICES: dict[str, tuple[Floor, ...]] = {
                      "Every department works here, at the desks the office provides.",
                      (EVERYONE,)),
                 Room("MEETING", "Meeting room", MEETING, "reviews",
-                     "Booked for the monthly Data Quality Reviews."),
+                     "Booked for the Data Quality Reviews: " + REVIEWS_HELD),
                 Room("SERVER_ROOM", "Server cupboard", SERVERS, "it",
                      "The bureau's systems, once IT is set up."),
                 Room("KITCHEN", "Kitchenette", FACILITY, "staff",
@@ -155,7 +158,7 @@ STARTUP_OFFICES: dict[str, tuple[Floor, ...]] = {
                 Room("CEO_OFFICE", "Founder's office", OFFICE, "dashboard",
                      "The founder's desk: the company at a glance.", ("CEO",)),
                 Room("MEETING", "Meeting room", MEETING, "reviews",
-                     "Booked for the monthly Data Quality Reviews."),
+                     "Booked for the Data Quality Reviews: " + REVIEWS_HELD),
                 Room("SERVER_ROOM", "Server room", SERVERS, "it",
                      "The bureau's systems, once IT is set up."),
                 Room("KITCHEN", "Kitchen", FACILITY, "staff",

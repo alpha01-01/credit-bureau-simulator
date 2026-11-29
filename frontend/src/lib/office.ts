@@ -332,6 +332,38 @@ function colourOf(activity: Activity): string {
   return COLOURS.idle
 }
 
+/**
+ * A shape for each thing a person's colour says (P4.9), so no state is told by colour
+ * alone: drawn above their head, except a visitor's, a wide-brimmed hat they wear.
+ */
+export type Mark = 'none' | 'ball' | 'block' | 'cup' | 'cone' | 'hat'
+
+export function markOf(activity: Activity): Mark {
+  if (activity === 'WORKING') return 'none'
+  if (activity === 'DATA_QUALITY_REVIEW' || activity === 'BOARD_REVIEW') return 'block'
+  if (activity === 'BREAK') return 'cup'
+  if (activity === 'RESTORING') return 'cone'
+  if (activity === 'VISITING') return 'hat'
+  return 'ball'
+}
+
+/** What the shapes mean, as the page's key gives it (P4.9). */
+export const SHAPES: [string, string][] = [
+  ['Nothing above a person', 'working'],
+  ['A ball above a person', 'free'],
+  ['A block above a person', 'in a meeting'],
+  ['A cup above a person', 'on a break'],
+  ['A cone above a person', 'restoring the systems'],
+  ['A wide-brimmed hat', 'a visitor'],
+  ['A screen half lit', 'a draft scorecard'],
+  ['A screen fully lit', 'a deployed scorecard'],
+  ['A rack with steady lights', 'the systems are up'],
+  ['A rack with blinking lights and a cone on top', 'the systems are down'],
+  ['A rack with no lights', 'the systems are not set up'],
+  ['Paper on a desk', 'work waiting: the taller the pile, the more there is'],
+  ["A bar along a desk's front", 'progress: the longer the bar, the more is done'],
+]
+
 export type Desk = {
   /** An empty desk the bureau could hire into. */
   hiring?: boolean
@@ -350,6 +382,10 @@ export type Desk = {
   pile: number
   /** The screen's colour: a deployed scorecard, a draft, or plain (P4.4). */
   screen: string
+  /** How much of the screen is lit: none, half for a draft, all for a deployed one (P4.9). */
+  lit: 0 | 0.5 | 1
+  /** What is drawn on the desk, in words: its paper, its screen and its bar (P4.9). */
+  shows: string
   /** Progress shown by the desk, 0 to 1: a product's (P4.4), the month's close (P4.5). */
   progress: number | null
   label: string
@@ -375,12 +411,29 @@ export type Visitor = {
   /** The way they face, when not towards the room's middle: IT faces the racks. */
   facing?: number
   colour: string
+  mark: Mark
   label: string
   to: string
 }
 
 /** One line per person on the floor, for the text list: wherever they are. */
 export type Listed = { key: string; label: string; to: string }
+
+/**
+ * Something drawn that opens a screen (P4.9). The keyboard moves through these, and the
+ * lists under the view show them, so whatever is drawn can be reached without a mouse.
+ */
+export type Thing = {
+  key: string
+  kind: 'room' | 'desk' | 'person' | 'fixture'
+  room: string
+  label: string
+  to: string
+  /** Whose menu it opens: as a right-click on it does. */
+  target: { person?: string; room?: string; to?: string }
+  /** Where the marker stands when it is chosen from the keyboard: just above it. */
+  at: Point
+}
 
 export type LaidRoom = {
   code: string
@@ -411,6 +464,7 @@ export type Figure = {
   /** The way they face at rest, as a turn about the vertical (0 faces the viewer's +z). */
   facing: number
   colour: string
+  mark: Mark
   label: string
   to: string
 }
@@ -430,12 +484,107 @@ export type Floor = {
   time: string | null
   afterHours: boolean
   people: Listed[]
+  /** Everything drawn that opens a screen, room by room (P4.9). */
+  things: Thing[]
   fixtures: Fixture[]
   /** The server room's lights: off before IT is set up, red while the systems are down. */
   lights: 'ok' | 'down' | 'off'
   summary: string
   /** Why the bureau cannot hire, and where to move to a larger office, if it can (P4.8). */
   full: { reason: string; to: string | null } | null
+}
+
+/** What is drawn on a desk, in words, for the lists and the keyboard (P4.9). */
+function showsOf(pile: number, lit: Desk['lit'], progress: number | null): string {
+  const parts: string[] = []
+  if (pile) parts.push(`${pile} sheet${pile === 1 ? '' : 's'} of paper`)
+  if (lit) parts.push(lit === 1 ? 'a deployed scorecard on screen' : 'a draft scorecard on screen')
+  if (progress !== null) parts.push(`${percent(progress)} done`)
+  return parts.length ? `On the desk: ${parts.join(', ')}.` : ''
+}
+
+/**
+ * Everything drawn that opens a screen, room by room: the room, its desks and the people
+ * at them (a seated person and their desk are one), its furniture, and those standing in
+ * it (P4.9).
+ */
+export function thingsOf(floor: Pick<Floor, 'rooms' | 'desks' | 'figures' | 'fixtures'>): Thing[] {
+  const above = (p: Point, y: number): Point => [p[0], y, p[2]]
+  return floor.rooms.flatMap((r): Thing[] => [
+    {
+      key: `room-${r.code}`,
+      kind: 'room',
+      room: r.code,
+      label: r.label,
+      to: r.to,
+      target: { room: r.code },
+      at: above(r.centre, 1.6),
+    },
+    ...floor.desks
+      .filter((d) => d.room === r.code)
+      .map((d): Thing => {
+        const seated = d.person?.seated === true
+        return {
+          // A seated person keeps their key when they get up, so they stay chosen.
+          key: seated ? d.person!.number : `desk-${d.key}`,
+          kind: seated ? 'person' : 'desk',
+          room: r.code,
+          label: d.shows ? `${d.label}. ${d.shows}` : d.label,
+          to: d.to,
+          target: { person: d.person?.number, room: r.code, to: d.to },
+          at: seated
+            ? above([d.position[0], 0, d.position[2] + SEAT[2]], 2.7)
+            : above(d.position, 1.7),
+        }
+      }),
+    ...floor.fixtures
+      .filter((f) => f.room === r.code)
+      .map((f): Thing => ({
+        key: `fixture-${f.key}`,
+        kind: 'fixture',
+        room: r.code,
+        label: f.label,
+        to: f.to,
+        target: { room: r.code, to: f.to },
+        at: above(f.position, f.kind === 'rack' ? 3.1 : f.kind === 'noticeboard' ? 2.4 : 1.7),
+      })),
+    ...floor.figures
+      .filter((f) => f.room === r.code && f.pose === 'standing')
+      .map((f): Thing => ({
+        key: f.key,
+        kind: 'person',
+        room: r.code,
+        label: f.label,
+        to: f.to,
+        target: { person: f.key },
+        at: above(f.spot, 2.7),
+      })),
+  ])
+}
+
+/** The next (or previous) thing from the one chosen, going round; the first (or last) from none. */
+export function nextThing(things: Thing[], chosen: string | null, by: 1 | -1): Thing | null {
+  if (!things.length) return null
+  const i = things.findIndex((t) => t.key === chosen)
+  if (i < 0) return things[by === 1 ? 0 : things.length - 1]
+  return things[(i + by + things.length) % things.length]
+}
+
+/**
+ * The furniture and the desks with nobody's name on them, for the list under the view
+ * (P4.9): things that say and open the same are one line, with how many there are.
+ */
+export function furnitureList(floor: Floor): (Thing & { count: number })[] {
+  const named = new Set(floor.desks.filter((d) => d.person).map((d) => `desk-${d.key}`))
+  const lines = new Map<string, Thing & { count: number }>()
+  for (const t of floor.things) {
+    if (t.kind === 'room' || t.kind === 'person' || named.has(t.key)) continue
+    const line = `${t.room}|${t.kind}|${t.label}|${t.to}`
+    const same = lines.get(line)
+    if (same) same.count += 1
+    else lines.set(line, { ...t, count: 1 })
+  }
+  return [...lines.values()]
 }
 
 /** The bureau's desks in words (P4.8): how many are free, or why nobody can be hired. */
@@ -683,6 +832,8 @@ export function layOut(data: FloorData, gameId: number): Floor {
       : s.model?.status === 'DRAFT'
         ? COLOURS.screenDraft
         : COLOURS.screen
+  const litOf = (s: FloorData['staff'][number]): Desk['lit'] =>
+    s.model?.status === 'DEPLOYED' ? 1 : s.model?.status === 'DRAFT' ? 0.5 : 0
   const progressOf = (s: FloorData['staff'][number]) =>
     s.progress ?? data.developments?.find((d) => d.code === s.product)?.progress ?? null
   // The queue is shared across the desks in use, as in the trial.
@@ -716,14 +867,17 @@ export function layOut(data: FloorData, gameId: number): Floor {
         const s = here[i]
         if (!s) {
           const hiring = HIRING_ROOMS.has(r.code)
+          const pile = tickets !== null && !seatedHere ? tickets : 0
           desks.push({
             key: `${r.code}-empty-${i}`,
             hiring,
             room: r.code,
             position,
             person: null,
-            pile: tickets !== null && !seatedHere ? tickets : 0,
+            pile,
             screen: COLOURS.screen,
+            lit: 0,
+            shows: showsOf(pile, 0, null),
             progress: null,
             label: hiring
               ? `An empty desk in ${r.name}: room to hire (Staff)`
@@ -733,6 +887,8 @@ export function layOut(data: FloorData, gameId: number): Floor {
           return
         }
         const sitting = seated(s)
+        const pile = !sitting ? 0 : (tickets ?? (s.managed ? 0 : Math.min(MAX_PILE, perDesk)))
+        const progress = progressOf(s)
         desks.push({
           key: s.number,
           room: r.code,
@@ -745,9 +901,11 @@ export function layOut(data: FloorData, gameId: number): Floor {
             seated: sitting,
             colour: colourOf(s.activity),
           },
-          pile: !sitting ? 0 : (tickets ?? (s.managed ? 0 : Math.min(MAX_PILE, perDesk))),
+          pile,
           screen: screenOf(s),
-          progress: progressOf(s),
+          lit: litOf(s),
+          shows: showsOf(pile, litOf(s), progress),
+          progress,
           label: labelOf(s),
           to: toOf(s),
         })
@@ -794,6 +952,7 @@ export function layOut(data: FloorData, gameId: number): Floor {
           : [r.centre[0] + Math.cos(angle) * radius, 0, r.centre[2] + Math.sin(angle) * radius],
         facing: rack ? Math.PI : undefined,
         colour: colourOf(s.activity),
+        mark: markOf(s.activity),
         label: labelOf(s),
         to: toOf(s),
       })
@@ -810,6 +969,7 @@ export function layOut(data: FloorData, gameId: number): Floor {
               pose: 'seated',
               facing: SEATED_FACING,
               colour: d.person.colour,
+              mark: markOf(d.person.activity),
               label: d.label,
               to: d.to,
             },
@@ -825,6 +985,7 @@ export function layOut(data: FloorData, gameId: number): Floor {
         pose: 'standing',
         facing: v.facing ?? Math.atan2(centre[0] - v.position[0], centre[2] - v.position[2]),
         colour: v.colour,
+        mark: v.mark,
         label: v.label,
         to: v.to,
       }
@@ -886,6 +1047,7 @@ export function layOut(data: FloorData, gameId: number): Floor {
     time: data.time ?? null,
     afterHours: Boolean(data.after_hours),
     people,
+    things: thingsOf({ rooms, desks, figures, fixtures }),
     fixtures,
     lights,
     summary: parts.join(' '),
@@ -952,12 +1114,19 @@ export type Command =
   | { type: 'turn'; by: 1 | -1 }
   | { type: 'room'; index: number }
   | { type: 'whole' }
+  | { type: 'thing'; by: 1 | -1 }
+  | { type: 'open' }
+  | { type: 'menu' }
 
 export function command(key: string): Command | null {
   if (key === 'PageUp') return { type: 'floor', by: 1 }
   if (key === 'PageDown') return { type: 'floor', by: -1 }
   if (key === 'ArrowLeft' || key === 'q' || key === 'Q') return { type: 'turn', by: -1 }
   if (key === 'ArrowRight' || key === 'e' || key === 'E') return { type: 'turn', by: 1 }
+  if (key === 'ArrowDown') return { type: 'thing', by: 1 }
+  if (key === 'ArrowUp') return { type: 'thing', by: -1 }
+  if (key === 'Enter') return { type: 'open' }
+  if (key === 'm' || key === 'M') return { type: 'menu' }
   if (key === 'Escape' || key === '0') return { type: 'whole' }
   if (/^[1-9]$/.test(key)) return { type: 'room', index: Number(key) }
   return null

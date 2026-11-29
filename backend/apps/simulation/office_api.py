@@ -201,6 +201,8 @@ def _summary(
     if managed and "IT" in room.departments:
         away = sum(p["place"] == teams.SERVER_ROOM for p in managed)
         line = f"IT team of {len(managed)}"
+        if all(p["place"] == places.OUT for p in managed):
+            return line + f": {managed[0]['doing']}."
         if away:
             return line + f": {away} in the server room, restoring the systems."
         return line + ": at their desks."
